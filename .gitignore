@@ -1,0 +1,7 @@
+.cache/
+.env.local
+__pycache__/
+*.pyc
+*.log
+_probe*.py
+docs/data.dev.json

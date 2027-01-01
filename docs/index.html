@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Shelf">
+  <meta name="theme-color" content="#0b0b0f">
+  <title>Shelf</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- 密码解锁遮罩 -->
+  <div id="lock-screen" class="lock-screen">
+    <div class="lock-card">
+      <div class="lock-logo">
+        <img src="./icon.svg" alt="Shelf" width="56" height="56">
+      </div>
+      <h1>Shelf</h1>
+      <p class="lock-sub">输入私人访问密码以解锁</p>
+      <form id="unlock-form" autocomplete="off">
+        <input id="password-input" type="password" placeholder="访问密码" required autocomplete="current-password">
+        <label class="remember-row">
+          <input id="remember-check" type="checkbox" checked>
+          <span>在此设备记住密码（下次免输）</span>
+        </label>
+        <button id="unlock-btn" type="submit" class="btn-primary">解锁进入</button>
+      </form>
+      <p id="lock-error" class="lock-error" hidden></p>
+    </div>
+  </div>
+
+  <!-- 主应用界面 -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="region-tabs" role="tablist">
+          <button class="region-tab active" data-region="jp" role="tab">
+            日本 <span id="badge-jp" class="tab-badge">0</span>
+          </button>
+          <button class="region-tab" data-region="west" role="tab">
+            欧美 <span id="badge-west" class="tab-badge">0</span>
+          </button>
+        </div>
+        <div class="top-actions">
+          <span id="sync-dot" class="sync-dot" title="同步状态"></span>
+          <button id="btn-layout" class="icon-btn" title="切换单列/双列">▦</button>
+          <button id="btn-watchlist" class="icon-btn" title="管理我的名单">★ 名单</button>
+          <button id="btn-lock" class="icon-btn" title="锁定退出">🔒</button>
+        </div>
+      </div>
+
+      <!-- 单手快捷筛选栏 -->
+      <div class="filter-bar">
+        <div class="filter-chips">
+          <button class="chip active" data-mode="all">全部</button>
+          <button class="chip" data-mode="watchlist">★ 仅名单</button>
+          <button class="chip" data-mode="curated">✦ 仅精选</button>
+          <button id="btn-hide-watched" class="chip toggle-chip active">隐藏已看</button>
+        </div>
+        <div class="search-wrap">
+          <input id="search-input" type="search" placeholder="搜女优 / 番号 / 厂牌..." enterkeyhint="search">
+          <button id="btn-clear-search" class="clear-search" hidden>×</button>
+        </div>
+      </div>
+
+      <!-- 欧美快捷厂牌胶囊（切换欧美时自动显示） -->
+      <div id="studio-bar" class="studio-bar" hidden></div>
+    </header>
+
+    <main class="main-content">
+      <div id="meta-strip" class="meta-strip"></div>
+
+      <!-- 置顶：我的名单近期更新 -->
+      <section id="watchlist-section" class="watchlist-section" hidden>
+        <div class="section-head">
+          <h2 class="section-title">★ 我的名单近期更新</h2>
+          <span id="watchlist-count" class="section-sub"></span>
+        </div>
+        <div id="watchlist-grid" class="card-grid"></div>
+      </section>
+
+      <!-- 主流：按当天更新往后倒序分组 -->
+      <section id="feed-section" class="feed-section"></section>
+
+      <div id="empty-state" class="empty-state" hidden>
+        <p>当前筛选条件下没有未看影片</p>
+        <button id="btn-reset-filters" class="btn-secondary">重置筛选 / 显示已看</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- 名单管理与同步抽屉 -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="watchlist-drawer" class="drawer" hidden>
+    <div class="drawer-header">
+      <h2>管理关注名单</h2>
+      <button id="btn-close-drawer" class="icon-btn">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="sync-status-box">
+        <div class="sync-row">
+          <span id="sync-status-text">同步状态：检查中...</span>
+          <button id="btn-force-sync" class="btn-mini">立即同步</button>
+        </div>
+        <p class="sync-hint">在这里增删女优/博主，或给影片标「已看」，手机和电脑会自动同步，下一次云端抓片立刻生效。</p>
+      </div>
+
+      <div class="drawer-tabs">
+        <button class="drawer-tab active" data-dtab="jp">日本女优</button>
+        <button class="drawer-tab" data-dtab="west">欧美名单</button>
+      </div>
+
+      <form id="add-name-form" class="add-name-form">
+        <input id="add-name-input" type="text" placeholder="输入女优或欧美博主名，如 石川澪 / Eva Elfie" required>
+        <button type="submit" class="btn-primary-sm">添加</button>
+      </form>
+
+      <div id="drawer-list" class="name-tags"></div>
+    </div>
+  </aside>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="./app.js" type="module"></script>
+</body>
+</html>
