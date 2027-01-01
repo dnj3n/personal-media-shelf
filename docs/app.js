@@ -307,11 +307,127 @@ function escapeHtml(s) {
     .replaceAll('"', "&quot;");
 }
 
+// ---------------- 单活预览控制器（支持 MP4 视频预览 + 多帧轮播预览） ----------------
+
+let activePreviewStopper = null;
+
+function stopActivePreview() {
+  if (activePreviewStopper) {
+    const fn = activePreviewStopper;
+    activePreviewStopper = null;
+    fn();
+  }
+}
+
+function resolveHdCover(item) {
+  let cover = item.cover || "";
+  let fallback = item.cover_fallback || "";
+  // 兼容旧缓存中 Jable 的 320x180 小图，自动升级为高清 preview.jpg
+  if (/jable\.tv\/.+\/\d+x\d+\/\d+\.jpg$/i.test(cover)) {
+    fallback = fallback || cover;
+    cover = cover.replace(/\/\d+x\d+\/\d+\.jpg$/i, "/preview.jpg");
+  }
+  return { cover, fallback };
+}
+
+function startCardPreview(thumbWrap, imgEl, btnEl, item, originalCover) {
+  const isThisPlaying = btnEl.classList.contains("playing");
+  stopActivePreview();
+  if (isThisPlaying) return;
+
+  const videoUrl = item.preview_video || "";
+  const frames = Array.isArray(item.preview_frames) ? item.preview_frames.filter(Boolean) : [];
+  if (!videoUrl && frames.length === 0) return;
+
+  btnEl.classList.add("playing");
+
+  if (videoUrl) {
+    btnEl.textContent = "加载中…";
+    const video = document.createElement("video");
+    video.className = "preview-video";
+    video.src = videoUrl;
+    video.muted = true;
+    video.loop = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    video.preload = "auto";
+    video.referrerPolicy = "no-referrer";
+
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      try {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      } catch {}
+      video.remove();
+      btnEl.classList.remove("playing");
+      btnEl.textContent = "▶ 预览";
+    };
+
+    video.addEventListener("playing", () => {
+      if (!stopped) btnEl.textContent = "■ 停止";
+    });
+    video.addEventListener("error", () => {
+      if (!stopped) {
+        stop();
+        showToast("该片预览流暂不可用，请点封面直达播放");
+      }
+    });
+
+    thumbWrap.appendChild(video);
+    video.play().catch(() => {});
+    activePreviewStopper = stop;
+    return;
+  }
+
+  // 多帧轮播模式（Eporner 全片关键帧）
+  btnEl.textContent = "■ 停止";
+  const prog = document.createElement("div");
+  prog.className = "preview-progress";
+  const bar = document.createElement("div");
+  bar.className = "preview-progress-bar";
+  prog.appendChild(bar);
+  thumbWrap.appendChild(prog);
+
+  // 预加载关键帧，确保切换丝滑无闪烁
+  frames.forEach((src) => {
+    const pre = new Image();
+    pre.referrerPolicy = "no-referrer";
+    pre.src = src;
+  });
+
+  let idx = 0;
+  const showFrame = () => {
+    imgEl.src = frames[idx];
+    bar.style.width = `${Math.round(((idx + 1) / frames.length) * 100)}%`;
+    idx = (idx + 1) % frames.length;
+  };
+  showFrame();
+  const timer = setInterval(showFrame, 680);
+
+  activePreviewStopper = () => {
+    clearInterval(timer);
+    prog.remove();
+    imgEl.src = originalCover;
+    btnEl.classList.remove("playing");
+    btnEl.textContent = "▶ 预览";
+  };
+}
+
 function buildCardEl(item) {
   const watchedSet = new Set(appState.userState.watched);
   const isWatched = watchedSet.has(item.id);
   const isWatchlist = isItemInWatchlist(item);
   const effWatchSet = new Set(getEffectiveWatchlist(item.region).map((x) => x.toLowerCase()));
+
+  const { cover: hdCover, fallback: coverFallback } = resolveHdCover(item);
+  const hasPreview = Boolean(item.preview_video || (item.preview_frames && item.preview_frames.length > 0));
 
   const card = document.createElement("article");
   card.className = `card${isWatchlist ? " is-watchlist" : ""}${isWatched ? " is-watched" : ""}`;
@@ -324,6 +440,9 @@ function buildCardEl(item) {
     topLeftBadges.push(`<span class="pill pill-studio">${escapeHtml(item.studio)}</span>`);
   } else if (!isWatchlist && item.reason) {
     topLeftBadges.push(`<span class="pill pill-studio">${escapeHtml(item.reason)}</span>`);
+  }
+  if (hasPreview) {
+    topLeftBadges.push(`<span class="badge-source-top">${escapeHtml(item.source)}</span>`);
   }
 
   const actorsHtml = (item.actors || [])
@@ -342,10 +461,10 @@ function buildCardEl(item) {
   card.innerHTML = `
     <a class="card-link" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
       <div class="thumb-wrap">
-        <img class="thumb-img" src="${escapeHtml(item.cover)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer">
+        <img class="thumb-img" src="${escapeHtml(hdCover)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer">
         <div class="badge-tl">${topLeftBadges.join("")}</div>
         ${item.quality ? `<span class="badge-tr">${escapeHtml(item.quality)}</span>` : ""}
-        <span class="badge-bl">${escapeHtml(item.source)}</span>
+        ${hasPreview ? `<button type="button" class="preview-btn" title="原地动态预览">▶ 预览</button>` : `<span class="badge-bl">${escapeHtml(item.source)}</span>`}
         ${item.duration ? `<span class="badge-br">${escapeHtml(item.duration)}</span>` : ""}
       </div>
       <div class="card-body">
@@ -361,12 +480,47 @@ function buildCardEl(item) {
     </div>
   `;
 
-  // 封面加载失败降级处理
+  // 封面高清加载失败时，优先回退原小图，再回退默认图标
   const img = card.querySelector(".thumb-img");
+  let usedFallback = false;
   img.addEventListener("error", () => {
+    if (!usedFallback && coverFallback && img.src !== coverFallback) {
+      usedFallback = true;
+      img.src = coverFallback;
+      return;
+    }
     img.style.opacity = "0.25";
     img.src = "./icon.svg";
   });
+
+  // 预览按钮（手机点击 & 电脑悬停）
+  const thumbWrap = card.querySelector(".thumb-wrap");
+  const previewBtn = card.querySelector(".preview-btn");
+  if (previewBtn) {
+    previewBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      startCardPreview(thumbWrap, img, previewBtn, item, usedFallback ? coverFallback : hdCover);
+    });
+
+    // 桌面端鼠标悬停 450ms 自动预览，移走停止（触屏设备不触发）
+    if (window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      let hoverTimer = null;
+      thumbWrap.addEventListener("mouseenter", () => {
+        hoverTimer = setTimeout(() => {
+          if (!previewBtn.classList.contains("playing")) {
+            startCardPreview(thumbWrap, img, previewBtn, item, usedFallback ? coverFallback : hdCover);
+          }
+        }, 450);
+      });
+      thumbWrap.addEventListener("mouseleave", () => {
+        clearTimeout(hoverTimer);
+        if (previewBtn.classList.contains("playing")) {
+          stopActivePreview();
+        }
+      });
+    }
+  }
 
   // 事件绑定
   card.querySelector(".watch-btn").addEventListener("click", (e) => {
@@ -467,6 +621,7 @@ function renderStudioBar() {
 
 function renderAll() {
   if (!appState.data) return;
+  stopActivePreview();
 
   // 更新顶部 Tab 与未看计数
   const hiddenSet = new Set(appState.userState.hidden);

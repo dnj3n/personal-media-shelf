@@ -88,10 +88,15 @@ def _parse_jable_page(content: str) -> list[dict[str, Any]]:
             continue
 
         img_el = box.xpath(".//div[contains(@class,'img-box')]//img")
-        cover = ""
+        cover_small = ""
+        cover_hd = ""
+        preview_video = ""
         if img_el:
-            cover = (img_el[0].get("data-src") or img_el[0].get("src") or "").strip()
-            # Jable 320x180 缩略图可按需保持，稳定秒开；若有 preview.jpg 则更高清
+            cover_small = (img_el[0].get("data-src") or img_el[0].get("src") or "").strip()
+            preview_video = (img_el[0].get("data-preview") or "").strip()
+            if cover_small:
+                # 将 320x180 缩略图升级为同目录高清原封面 preview.jpg（清晰度提升 ~3.4x）
+                cover_hd = re.sub(r"/\d+x\d+/\d+\.jpg$", "/preview.jpg", cover_small)
         dur_text = box.xpath("string(.//div[contains(@class,'absolute-bottom-right')]//span)").strip()
         duration_sec = parse_duration_sec(dur_text)
 
@@ -114,7 +119,9 @@ def _parse_jable_page(content: str) -> list[dict[str, Any]]:
         results.append(
             {
                 "url": url,
-                "cover": cover,
+                "cover": cover_hd or cover_small,
+                "cover_fallback": cover_small,
+                "preview_video": preview_video,
                 "title": title,
                 "code": code,
                 "duration_sec": duration_sec,
@@ -225,6 +232,9 @@ def scrape_jable(config: dict[str, Any], proxy: str | None = None, max_pages: in
                 "title": title,
                 "url": item["url"],
                 "cover": item["cover"],
+                "cover_fallback": item.get("cover_fallback", ""),
+                "preview_video": item.get("preview_video", ""),
+                "preview_frames": [],
                 "source": "Jable",
                 "studio": studio,
                 "actors": detected_actors,

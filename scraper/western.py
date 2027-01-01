@@ -81,10 +81,15 @@ def _parse_fapix_cards(
         views_text = card.xpath("string(.//span[contains(@class,'colum-views')]//span)").strip()
         views = parse_views_count(views_text)
 
+        tr_path = (card.get("data-tr") or "").strip()
+        preview_video = urljoin(FAPIX_BASE, f"{tr_path}.mp4") if tr_path else ""
+
         items.append(
             {
                 "url": url,
                 "cover": cover,
+                "preview_video": preview_video,
+                "preview_frames": [],
                 "title": title,
                 "actors": actors,
                 "studio_hint": default_studio,
@@ -187,6 +192,13 @@ def _fetch_eporner_api(config: dict[str, Any], proxy: str | None) -> list[dict[s
                 title = (v.get("title") or "").strip()
                 dur_sec = int(v.get("length_sec") or 0)
                 thumb = (v.get("default_thumb") or {}).get("src") or ""
+                all_thumbs = [t.get("src", "") for t in (v.get("thumbs") or []) if t.get("src")]
+                # 均匀抽取最多 8 张全片关键帧用于丝滑轮播预览
+                if len(all_thumbs) > 8:
+                    step = len(all_thumbs) / 8
+                    preview_frames = [all_thumbs[int(i * step)] for i in range(8)]
+                else:
+                    preview_frames = all_thumbs
                 added = (v.get("added") or "").strip()
                 # 解析 '2026-12-29 11:43:12' -> '2026-12-29'
                 date_str = today_str()
@@ -207,6 +219,8 @@ def _fetch_eporner_api(config: dict[str, Any], proxy: str | None) -> list[dict[s
                     {
                         "url": url,
                         "cover": thumb,
+                        "preview_video": "",
+                        "preview_frames": preview_frames,
                         "title": title,
                         "actors": actors,
                         "studio_hint": studio_hint,
@@ -316,6 +330,9 @@ def scrape_western(config: dict[str, Any], proxy: str | None = None) -> list[dic
                 "title": title,
                 "url": item["url"],
                 "cover": item["cover"],
+                "cover_fallback": "",
+                "preview_video": item.get("preview_video", ""),
+                "preview_frames": item.get("preview_frames", []),
                 "source": item["source"],
                 "studio": matched_studio,
                 "actors": display_actors[:4],
