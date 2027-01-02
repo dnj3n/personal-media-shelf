@@ -164,24 +164,29 @@ def scrape_jable(config: dict[str, Any], proxy: str | None = None, max_pages: in
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
 
         consecutive_fails = 0
+        has_clearance = False
         try:
             for idx_u, (url, rank_base) in enumerate(target_urls):
                 parsed: list[dict[str, Any]] = []
                 for attempt in range(2):
                     try:
                         if idx_u > 0 or attempt > 0:
-                            page.wait_for_timeout(1400)
+                            page.wait_for_timeout(2000 if attempt == 0 else 3500)
                         page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                        content = _wait_cloudflare(page, max_wait_sec=20 if attempt == 0 else 22)
+                        content = _wait_cloudflare(page, max_wait_sec=22)
                         parsed = _parse_jable_page(content)
                         if parsed:
+                            has_clearance = True
                             break
                         if attempt == 0:
-                            print(f"[Jable] {url} 触发防护，自动切换新上下文重试...")
-                            restart_ctx()
+                            if not has_clearance:
+                                print(f"[Jable] {url} 触发防护，自动切换新上下文重试...")
+                                restart_ctx()
+                            else:
+                                print(f"[Jable] {url} 触发速率校验，保留会话稍候重试...")
                     except Exception as exc:
                         print(f"[Jable] {url} 尝试 {attempt + 1} 失败: {exc}")
-                        if attempt == 0:
+                        if attempt == 0 and not has_clearance:
                             restart_ctx()
 
                 print(f"[Jable] {url} 抓到 {len(parsed)} 部")
