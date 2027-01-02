@@ -147,6 +147,20 @@
     "男同", "基佬", "人妖", "伪娘", "重口", "喝尿", "吃屎", "拳交", "老太婆", "60岁", "70岁",
     "大妈", "肥婆", "坦克", "广告", "澳门威尼斯", "博彩", "动漫", "里番", "3D动画", "AI换脸低质"
   ],
+  "of_watchlist": [
+    { "name": "HongKongDoll", "aliases": ["hongkongdoll", "玩偶姐姐", "hkd"] },
+    { "name": "台北娜娜", "aliases": ["台北娜娜", "nana_taipei", "nana taipei"] },
+    { "name": "柚子猫", "aliases": ["柚子猫", "yuzukitty", "柚子貓"] },
+    { "name": "NicoLove", "aliases": ["nicolove"] },
+    { "name": "Comatozze", "aliases": ["comatozze", "cumatozz"] },
+    { "name": "Reislin", "aliases": ["reislin"] },
+    { "name": "Little Angel", "aliases": ["little angel", "littleangel84"] },
+    { "name": "Eva Elfie", "aliases": ["eva elfie"] },
+    { "name": "Sweetie Fox", "aliases": ["sweetie fox"] },
+    { "name": "Octokuro", "aliases": ["octokuro"] },
+    { "name": "御梦子", "aliases": ["御梦子"] },
+    { "name": "微密圈", "aliases": ["微密圈", "微密", "维密圈"] }
+  ],
   "west_min_duration_sec": 720,
   "retention_days": 30
 }

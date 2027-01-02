@@ -21,6 +21,7 @@ from scraper.common import detect_proxy, iso_now, today_str, TZ_SHANGHAI
 from scraper.jable import scrape_jable
 from scraper.western import scrape_western
 from scraper.chinese import scrape_chinese
+from scraper.onlyfans_weimi import scrape_onlyfans_weimi
 from scraper.sync_gist import fetch_gist_state, merge_config_with_user_state
 
 DEFAULT_CONFIG_PATH = ROOT / "config" / "watchlist.default.json"
@@ -32,7 +33,7 @@ ENCRYPT_SCRIPT = ROOT / "tools" / "encrypt.mjs"
 def load_previous_items(password: str) -> dict[str, list[dict[str, Any]]]:
     """若仓库已存在加密的 docs/data.enc，先用密码解密恢复近 30 天历史记录，全程无需明文入库。"""
     if not DOCS_DATA_ENC.exists() or not password:
-        return {"jp": [], "west": [], "cn": []}
+        return {"jp": [], "west": [], "cn": [], "of": []}
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".json") as tf:
@@ -45,16 +46,17 @@ def load_previous_items(password: str) -> dict[str, list[dict[str, Any]]]:
         )
         if res.returncode != 0:
             print("[Build] 现有 data.enc 解密跳过（可能是首次更换密码），从零构建。")
-            return {"jp": [], "west": [], "cn": []}
+            return {"jp": [], "west": [], "cn": [], "of": []}
         old_data = json.loads(tmp_path.read_text(encoding="utf-8"))
         return {
             "jp": old_data.get("jp", []),
             "west": old_data.get("west", []),
             "cn": old_data.get("cn", []),
+            "of": old_data.get("of", []),
         }
     except Exception as exc:
         print(f"[Build] 读取历史数据失败（忽略）: {exc}")
-        return {"jp": [], "west": [], "cn": []}
+        return {"jp": [], "west": [], "cn": [], "of": []}
     finally:
         if tmp_path and tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
@@ -117,6 +119,7 @@ def run_build(
     skip_jp: bool = False,
     skip_west: bool = False,
     skip_cn: bool = False,
+    skip_of: bool = False,
     save_dev_plain: bool = False,
 ) -> dict[str, Any]:
     base_cfg = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
@@ -136,6 +139,7 @@ def run_build(
     jp_new: list[dict[str, Any]] = []
     west_new: list[dict[str, Any]] = []
     cn_new: list[dict[str, Any]] = []
+    of_new: list[dict[str, Any]] = []
 
     if not skip_jp:
         try:
@@ -155,10 +159,17 @@ def run_build(
         except Exception as exc:
             print(f"[Build] 国产区抓取异常（保留历史数据）: {exc}")
 
+    if not skip_of:
+        try:
+            of_new = scrape_onlyfans_weimi(cfg, proxy=proxy)
+        except Exception as exc:
+            print(f"[Build] OF·微密区抓取异常（保留历史数据）: {exc}")
+
     retention_days = int(cfg.get("retention_days", 30))
     jp_final = merge_and_prune(jp_new, old_data["jp"], retention_days=retention_days)
     west_final = merge_and_prune(west_new, old_data["west"], retention_days=retention_days)
     cn_final = merge_and_prune(cn_new, old_data["cn"], retention_days=retention_days)
+    of_final = merge_and_prune(of_new, old_data["of"], retention_days=retention_days)
 
     payload = {
         "updated_at": iso_now(),
@@ -170,16 +181,20 @@ def run_build(
             "west_watchlist": sum(1 for x in west_final if x.get("is_watchlist")),
             "cn_total": len(cn_final),
             "cn_watchlist": sum(1 for x in cn_final if x.get("is_watchlist")),
+            "of_total": len(of_final),
+            "of_watchlist": sum(1 for x in of_final if x.get("is_watchlist")),
         },
         "defaults": {
             "jp_actresses": [x["name"] for x in base_cfg.get("jp_actresses", [])],
             "west_watchlist": [x["name"] for x in base_cfg.get("west_watchlist", [])],
             "west_studios": [x["name"] for x in base_cfg.get("west_curated_studios", [])],
             "cn_watchlist": [x["name"] for x in base_cfg.get("cn_watchlist", [])],
+            "of_watchlist": [x["name"] for x in base_cfg.get("of_watchlist", [])],
         },
         "jp": jp_final,
         "west": west_final,
         "cn": cn_final,
+        "of": of_final,
     }
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -199,7 +214,8 @@ def run_build(
     print(
         f"[Build] 完成！日本 {payload['stats']['jp_total']} 部（名单 {payload['stats']['jp_watchlist']}），"
         f"欧美 {payload['stats']['west_total']} 部（名单 {payload['stats']['west_watchlist']}），"
-        f"国产 {payload['stats']['cn_total']} 部（关注 {payload['stats']['cn_watchlist']}）。"
+        f"国产 {payload['stats']['cn_total']} 部（关注 {payload['stats']['cn_watchlist']}），"
+        f"OF·微密 {payload['stats']['of_total']} 部（关注 {payload['stats']['of_watchlist']}）。"
     )
     return payload
 
@@ -212,6 +228,7 @@ def main():
     parser.add_argument("--skip-jp", action="store_true")
     parser.add_argument("--skip-west", action="store_true")
     parser.add_argument("--skip-cn", action="store_true")
+    parser.add_argument("--skip-of", action="store_true")
     parser.add_argument("--keep-dev", action="store_true", help="保留 .cache/data.dev.json 供本地检查")
     args = parser.parse_args()
 
@@ -223,6 +240,7 @@ def main():
         skip_jp=args.skip_jp,
         skip_west=args.skip_west,
         skip_cn=args.skip_cn,
+        skip_of=args.skip_of,
         save_dev_plain=args.keep_dev,
     )
 

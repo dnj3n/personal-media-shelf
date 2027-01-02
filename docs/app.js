@@ -12,7 +12,75 @@ const GIST_FILENAME = "media_radar_state.json";
 
 const WEST_STUDIO_QUICK = ["全部厂牌", "Vixen", "Blacked", "Deeper", "Tushy", "Slayed", "Nubile Films", "Bellesa", "SexArt", "个人向"];
 const CN_CAT_QUICK = ["全部国产", "探花", "网黄", "大瓜", "传媒精品"];
+const OF_CAT_QUICK = ["全部OF·微密", "微密/维密", "华语OF", "欧美OF", "维密内衣"];
 const PAGE_BATCH_SIZE = 60;
+
+// 51CG 超清图床 AES-128-CBC 浏览器端实时解密器（带内存 Blob 缓存与懒加载）
+const CG51_KEY_RAW = new TextEncoder().encode("f5d965df75336270");
+const CG51_IV_RAW = new TextEncoder().encode("97b60394abc2fbe1");
+let cg51CryptoKeyPromise = null;
+const decryptedImgCache = new Map();
+
+function getCg51Key() {
+  if (!cg51CryptoKeyPromise) {
+    cg51CryptoKeyPromise = crypto.subtle.importKey("raw", CG51_KEY_RAW, { name: "AES-CBC" }, false, ["decrypt"]);
+  }
+  return cg51CryptoKeyPromise;
+}
+
+async function decrypt51cgImageToBlobUrl(url) {
+  if (decryptedImgCache.has(url)) return decryptedImgCache.get(url);
+  const task = (async () => {
+    const res = await fetch(url, { mode: "cors", referrerPolicy: "no-referrer" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    // 若本身就是明文 JPEG/PNG/WebP 直接返回 Blob
+    if (
+      (bytes[0] === 0xff && bytes[1] === 0xd8) ||
+      (bytes[0] === 0x89 && bytes[1] === 0x50) ||
+      (bytes[0] === 0x52 && bytes[1] === 0x49)
+    ) {
+      return URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+    }
+    const key = await getCg51Key();
+    const plain = await crypto.subtle.decrypt({ name: "AES-CBC", iv: CG51_IV_RAW }, key, buf);
+    return URL.createObjectURL(new Blob([plain], { type: "image/jpeg" }));
+  })();
+  decryptedImgCache.set(url, task);
+  try {
+    return await task;
+  } catch (err) {
+    decryptedImgCache.delete(url);
+    throw err;
+  }
+}
+
+const cipherImgObserver =
+  typeof IntersectionObserver !== "undefined"
+    ? new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const img = entry.target;
+            cipherImgObserver.unobserve(img);
+            const encUrl = img.dataset.cipherUrl;
+            if (!encUrl) continue;
+            decrypt51cgImageToBlobUrl(encUrl)
+              .then((blobUrl) => {
+                img.src = blobUrl;
+                img.dataset.resolvedSrc = blobUrl;
+                img.style.opacity = "1";
+              })
+              .catch(() => {
+                img.style.opacity = "0.25";
+                img.src = "./icon.svg";
+              });
+          }
+        },
+        { rootMargin: "320px 0px" }
+      )
+    : null;
 
 const appState = {
   data: null,
@@ -27,6 +95,8 @@ const appState = {
     custom_west_remove: [],
     custom_cn_add: [],
     custom_cn_remove: [],
+    custom_of_add: [],
+    custom_of_remove: [],
     updated_at: "",
   },
   region: "jp",
@@ -35,6 +105,7 @@ const appState = {
   search: "",
   studioFilter: "全部厂牌",
   cnCatFilter: "全部国产",
+  ofCatFilter: "全部OF·微密",
   visibleLimit: PAGE_BATCH_SIZE,
   drawerTab: "jp",
   mobileTwoCol: false,
@@ -81,7 +152,7 @@ async function decryptPayload(encJson, password) {
 function loadLocalPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(LS_PREFS) || "{}");
-    if (p.region === "jp" || p.region === "west" || p.region === "cn") appState.region = p.region;
+    if (["jp", "west", "cn", "of"].includes(p.region)) appState.region = p.region;
     if (typeof p.hideWatched === "boolean") appState.hideWatched = p.hideWatched;
     if (typeof p.mobileTwoCol === "boolean") appState.mobileTwoCol = p.mobileTwoCol;
   } catch {}
@@ -149,6 +220,8 @@ function mergeStates(localSt, remoteSt) {
     custom_west_remove: primary.custom_west_remove || [],
     custom_cn_add: primary.custom_cn_add || [],
     custom_cn_remove: primary.custom_cn_remove || [],
+    custom_of_add: primary.custom_of_add || [],
+    custom_of_remove: primary.custom_of_remove || [],
     updated_at: primary.updated_at || new Date().toISOString(),
   };
 }
@@ -221,7 +294,8 @@ async function pushGistStateNow() {
 function getRegionKeys(region) {
   if (region === "jp") return { add: "custom_jp_add", rem: "custom_jp_remove", label: "日本", defKey: "jp_actresses" };
   if (region === "west") return { add: "custom_west_add", rem: "custom_west_remove", label: "欧美", defKey: "west_watchlist" };
-  return { add: "custom_cn_add", rem: "custom_cn_remove", label: "国产", defKey: "cn_watchlist" };
+  if (region === "cn") return { add: "custom_cn_add", rem: "custom_cn_remove", label: "国产", defKey: "cn_watchlist" };
+  return { add: "custom_of_add", rem: "custom_of_remove", label: "OF·微密", defKey: "of_watchlist" };
 }
 
 function getEffectiveWatchlist(region) {
@@ -466,10 +540,13 @@ function buildCardEl(item) {
 
   const codeHtml = item.code ? `<span class="card-code">${escapeHtml(item.code)}</span>` : "";
 
+  const isCipher51 = item.cover_cipher === "51cg";
+  const initialImgSrc = isCipher51 ? "./icon.svg" : hdCover;
+
   card.innerHTML = `
     <a class="card-link" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
       <div class="thumb-wrap">
-        <img class="thumb-img" src="${escapeHtml(hdCover)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer">
+        <img class="thumb-img" src="${escapeHtml(initialImgSrc)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer"${isCipher51 ? ' style="opacity:0.25"' : ""}>
         <div class="badge-tl">${topLeftBadges.join("")}</div>
         ${item.quality ? `<span class="badge-tr">${escapeHtml(item.quality)}</span>` : ""}
         ${hasPreview ? `<button type="button" class="preview-btn" title="原地动态预览">▶ 预览</button>` : `<button type="button" class="preview-btn zoom-btn" title="查看高清大图">🔍 大图</button>`}
@@ -488,18 +565,33 @@ function buildCardEl(item) {
     </div>
   `;
 
-  // 封面高清加载失败时，优先回退原小图，再回退默认图标
+  // 封面高清加载：51CG 走 WebCrypto 懒加载解密，常规源支持高清失败优雅回退
   const img = card.querySelector(".thumb-img");
   let usedFallback = false;
-  img.addEventListener("error", () => {
-    if (!usedFallback && coverFallback && img.src !== coverFallback) {
-      usedFallback = true;
-      img.src = coverFallback;
-      return;
+  if (isCipher51) {
+    img.dataset.cipherUrl = hdCover;
+    if (cipherImgObserver) {
+      cipherImgObserver.observe(img);
+    } else {
+      decrypt51cgImageToBlobUrl(hdCover)
+        .then((u) => {
+          img.src = u;
+          img.dataset.resolvedSrc = u;
+          img.style.opacity = "1";
+        })
+        .catch(() => {});
     }
-    img.style.opacity = "0.25";
-    img.src = "./icon.svg";
-  });
+  } else {
+    img.addEventListener("error", () => {
+      if (!usedFallback && coverFallback && img.src !== coverFallback) {
+        usedFallback = true;
+        img.src = coverFallback;
+        return;
+      }
+      img.style.opacity = "0.25";
+      img.src = "./icon.svg";
+    });
+  }
 
   // 预览按钮（MP4/多帧原地预览；无视频流时点开高清大图弹层）
   const thumbWrap = card.querySelector(".thumb-wrap");
@@ -529,10 +621,19 @@ function buildCardEl(item) {
       });
     }
   } else if (previewBtn && !hasPreview) {
-    previewBtn.addEventListener("click", (e) => {
+    previewBtn.addEventListener("click", async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openLightbox(usedFallback ? coverFallback : hdCover, item.title, item.url);
+      if (isCipher51) {
+        try {
+          const resolved = img.dataset.resolvedSrc || (await decrypt51cgImageToBlobUrl(hdCover));
+          openLightbox(resolved, item.title, item.url);
+        } catch {
+          showToast("封面加载失败，直接前往原站查看");
+        }
+      } else {
+        openLightbox(usedFallback ? coverFallback : hdCover, item.title, item.url);
+      }
     });
   }
 
@@ -609,6 +710,10 @@ function getFilteredItems(region) {
       if ((item.studio || "") !== appState.cnCatFilter) return false;
     }
 
+    if (region === "of" && appState.ofCatFilter !== "全部OF·微密") {
+      if ((item.studio || "") !== appState.ofCatFilter) return false;
+    }
+
     if (q) {
       const hay = `${item.code || ""} ${item.title} ${(item.actors || []).join(" ")} ${item.studio || ""} ${item.source || ""}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -651,6 +756,22 @@ function renderStudioBar() {
     }
     return;
   }
+  if (appState.region === "of") {
+    bar.hidden = false;
+    bar.innerHTML = "";
+    for (const label of OF_CAT_QUICK) {
+      const btn = document.createElement("button");
+      btn.className = `studio-pill${appState.ofCatFilter === label ? " active" : ""}`;
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        appState.ofCatFilter = label;
+        appState.visibleLimit = PAGE_BATCH_SIZE;
+        renderAll();
+      });
+      bar.appendChild(btn);
+    }
+    return;
+  }
   bar.hidden = true;
 }
 
@@ -667,6 +788,7 @@ function renderAll() {
   document.getElementById("badge-jp").textContent = countUnwatched("jp");
   document.getElementById("badge-west").textContent = countUnwatched("west");
   document.getElementById("badge-cn").textContent = countUnwatched("cn");
+  document.getElementById("badge-of").textContent = countUnwatched("of");
 
   document.querySelectorAll(".region-tab").forEach((el) => {
     el.classList.toggle("active", el.dataset.region === appState.region);
@@ -696,7 +818,8 @@ function renderAll() {
     !appState.search.trim() &&
     (appState.region === "jp" ||
       (appState.region === "west" && appState.studioFilter === "全部厂牌") ||
-      (appState.region === "cn" && appState.cnCatFilter === "全部国产"));
+      (appState.region === "cn" && appState.cnCatFilter === "全部国产") ||
+      (appState.region === "of" && appState.ofCatFilter === "全部OF·微密"));
 
   const watchlistItems = items.filter((x) => isItemInWatchlist(x));
   if (showPinned && watchlistItems.length > 0) {
@@ -841,6 +964,7 @@ function bindEvents() {
       appState.region = btn.dataset.region;
       appState.studioFilter = "全部厂牌";
       appState.cnCatFilter = "全部国产";
+      appState.ofCatFilter = "全部OF·微密";
       appState.visibleLimit = PAGE_BATCH_SIZE;
       saveLocalPrefs();
       renderAll();
@@ -893,6 +1017,7 @@ function bindEvents() {
     appState.search = "";
     appState.studioFilter = "全部厂牌";
     appState.cnCatFilter = "全部国产";
+    appState.ofCatFilter = "全部OF·微密";
     appState.visibleLimit = PAGE_BATCH_SIZE;
     searchInput.value = "";
     clearBtn.hidden = true;

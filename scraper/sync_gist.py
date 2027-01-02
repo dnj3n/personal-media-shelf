@@ -20,6 +20,8 @@ def default_user_state() -> dict[str, Any]:
         "custom_west_remove": [],
         "custom_cn_add": [],
         "custom_cn_remove": [],
+        "custom_of_add": [],
+        "custom_of_remove": [],
         "updated_at": "",
     }
 
@@ -85,4 +87,15 @@ def merge_config_with_user_state(base_config: dict[str, Any], state: dict[str, A
             cn_list.append({"name": clean, "aliases": [clean.lower()]})
             existing_cn.add(clean.lower())
     cfg["cn_watchlist"] = cn_list
+
+    # OF·微密 博主增删
+    of_removed = {x.strip().lower() for x in state.get("custom_of_remove", []) if x.strip()}
+    of_list = [x for x in cfg.get("of_watchlist", []) if x["name"].strip().lower() not in of_removed]
+    existing_of = {x["name"].strip().lower() for x in of_list}
+    for name in state.get("custom_of_add", []):
+        clean = name.strip()
+        if clean and clean.lower() not in existing_of:
+            of_list.append({"name": clean, "aliases": [clean.lower()]})
+            existing_of.add(clean.lower())
+    cfg["of_watchlist"] = of_list
     return cfg

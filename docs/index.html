@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=3">
+  <link rel="stylesheet" href="./styles.css?v=4">
 </head>
 <body>
   <!-- 密码解锁遮罩 -->
@@ -48,6 +48,9 @@
           </button>
           <button class="region-tab" data-region="cn" role="tab">
             国产 <span id="badge-cn" class="tab-badge">0</span>
+          </button>
+          <button class="region-tab" data-region="of" role="tab">
+            OF·微密 <span id="badge-of" class="tab-badge">0</span>
           </button>
         </div>
         <div class="top-actions">
@@ -119,9 +122,10 @@
       </div>
 
       <div class="drawer-tabs">
-        <button class="drawer-tab active" data-dtab="jp">日本女优</button>
-        <button class="drawer-tab" data-dtab="west">欧美名单</button>
-        <button class="drawer-tab" data-dtab="cn">国产关注</button>
+        <button class="drawer-tab active" data-dtab="jp">日本</button>
+        <button class="drawer-tab" data-dtab="west">欧美</button>
+        <button class="drawer-tab" data-dtab="cn">国产</button>
+        <button class="drawer-tab" data-dtab="of">OF·微密</button>
       </div>
 
       <form id="add-name-form" class="add-name-form">
@@ -147,6 +151,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./app.js?v=3" type="module"></script>
+  <script src="./app.js?v=4" type="module"></script>
 </body>
 </html>

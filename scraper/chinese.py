@@ -17,6 +17,7 @@ from .common import (
     normalize_text,
     today_str,
 )
+from .onlyfans_weimi import CG51_BASE, parse_51cg_articles
 
 BASE_634 = "https://634.tv"
 
@@ -189,6 +190,36 @@ def scrape_chinese(config: dict[str, Any], proxy: str | None = None) -> list[dic
             limit=8,
         )
 
+    # 5. 补充 51cg1.com 的探花精选 & 热门大瓜 & 必看大瓜，大幅丰富国产探花和大瓜片量
+    cg_extra = [
+        (f"{CG51_BASE}/category/thjx/", "探花", 50, 30),
+        (f"{CG51_BASE}/category/thjx/2/", "探花", 90, 25),
+        (f"{CG51_BASE}/category/rdsj/", "大瓜", 60, 30),
+        (f"{CG51_BASE}/category/bkdg/", "大瓜", 110, 25),
+    ]
+    for u51, hint51, rb51, lim51 in cg_extra:
+        try:
+            r51 = c_req.get(u51, impersonate="chrome124", proxies=proxies, timeout=16)
+            if r51.status_code == 200:
+                for it in parse_51cg_articles(r51.text, hint51, rank_base=rb51)[:lim51]:
+                    if it["url"] in seen_urls:
+                        continue
+                    seen_urls.add(it["url"])
+                    collected.append(
+                        {
+                            "url": it["url"],
+                            "title": it["title"],
+                            "cover": it["cover"],
+                            "cover_cipher": "51cg",
+                            "source": "51CG",
+                            "date": it["date"],
+                            "category_hint": hint51,
+                            "rank": it["rank"],
+                        }
+                    )
+        except Exception as exc:
+            print(f"[51CG-CN] 跳过 {u51}: {exc}")
+
     final_items: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
 
@@ -224,9 +255,10 @@ def scrape_chinese(config: dict[str, Any], proxy: str | None = None) -> list[dic
                 "url": item["url"],
                 "cover": item["cover"],
                 "cover_fallback": "",
+                "cover_cipher": item.get("cover_cipher", ""),
                 "preview_video": "",
                 "preview_frames": [],
-                "source": "634.tv",
+                "source": item.get("source", "634.tv"),
                 "studio": category,
                 "actors": actors[:3],
                 "is_watchlist": is_watchlist,
