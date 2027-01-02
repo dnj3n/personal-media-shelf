@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import subprocess
@@ -11,6 +13,7 @@ import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from curl_cffi import requests as c_req
 
 # 允许直接作为脚本运行
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,8 +29,76 @@ from scraper.sync_gist import fetch_gist_state, merge_config_with_user_state
 
 DEFAULT_CONFIG_PATH = ROOT / "config" / "watchlist.default.json"
 DOCS_DATA_ENC = ROOT / "docs" / "data.enc"
+DOCS_THUMBS_DIR = ROOT / "docs" / "t"
 CACHE_DIR = ROOT / ".cache"
 ENCRYPT_SCRIPT = ROOT / "tools" / "encrypt.mjs"
+
+
+def build_fapix_thumb_packs(west_items: list[dict[str, Any]], password: str, proxy: str | None = None, batch_size: int = 32) -> None:
+    """将 Fapix 封面图下载并按每 32 张分片 AES-256-GCM 加密托管到 docs/t/fapix_N.enc。
+    彻底解决手机在不同梯子节点下直连 fapix.porn 主域图片被 Cloudflare/年龄墙拦截导致欧美无图的问题。
+    """
+    if not password:
+        return
+    fapix_items = [x for x in west_items if x.get("source") == "Fapix" and x.get("cover")]
+    if not fapix_items:
+        return
+
+    # 优先让置顶名单卡片和最靠前的卡片落在 fapix_0.enc，保证首屏 1 次请求秒出满屏封面
+    ordered = [x for x in fapix_items if x.get("is_watchlist")] + [x for x in fapix_items if not x.get("is_watchlist")]
+    proxies = {"http": proxy, "https": proxy} if proxy else None
+    thumb_cache_dir = CACHE_DIR / "fapix_thumbs"
+    thumb_cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def fetch_one(item: dict[str, Any]) -> tuple[str, str]:
+        item_id = item["id"]
+        cache_file = thumb_cache_dir / f"{item_id}.webp"
+        if cache_file.exists() and cache_file.stat().st_size > 500:
+            return item_id, base64.b64encode(cache_file.read_bytes()).decode("ascii")
+        try:
+            r = c_req.get(item["cover"], impersonate="chrome124", proxies=proxies, timeout=14)
+            if r.status_code == 200 and len(r.content) > 500 and r.content[:4] in (b"RIFF", b"\xff\xd8\xff\xe0", b"\xff\xd8\xff\xe1", b"\x89PNG"):
+                cache_file.write_bytes(r.content)
+                return item_id, base64.b64encode(r.content).decode("ascii")
+        except Exception:
+            pass
+        return item_id, ""
+
+    fetched: dict[str, str] = {}
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        futs = [pool.submit(fetch_one, it) for it in ordered]
+        for f in as_completed(futs):
+            iid, b64 = f.result()
+            if b64:
+                fetched[iid] = b64
+
+    # 清理旧分片文件
+    DOCS_THUMBS_DIR.mkdir(parents=True, exist_ok=True)
+    for old_f in DOCS_THUMBS_DIR.glob("fapix_*.enc"):
+        old_f.unlink(missing_ok=True)
+
+    # 按顺序打包成加密分片
+    valid_items = [x for x in ordered if x["id"] in fetched]
+    pack_count = 0
+    for i in range(0, len(valid_items), batch_size):
+        chunk = valid_items[i : i + batch_size]
+        pack_name = f"fapix_{pack_count}"
+        pack_map = {}
+        for it in chunk:
+            it["cover_pack"] = pack_name
+            pack_map[it["id"]] = fetched[it["id"]]
+
+        tmp_json = CACHE_DIR / f"{pack_name}.tmp.json"
+        tmp_json.write_text(json.dumps(pack_map, separators=(",", ":")), encoding="utf-8")
+        out_enc = DOCS_THUMBS_DIR / f"{pack_name}.enc"
+        subprocess.run(
+            ["node", str(ENCRYPT_SCRIPT), "encrypt", str(tmp_json), str(out_enc), password],
+            check=True,
+        )
+        tmp_json.unlink(missing_ok=True)
+        pack_count += 1
+
+    print(f"[Thumbs] 已加密打包 {len(valid_items)}/{len(fapix_items)} 张 Fapix 封面 -> {pack_count} 个同源分片包 (docs/t/)")
 
 
 def load_previous_items(password: str) -> dict[str, list[dict[str, Any]]]:
@@ -170,6 +241,9 @@ def run_build(
     west_final = merge_and_prune(west_new, old_data["west"], retention_days=retention_days)
     cn_final = merge_and_prune(cn_new, old_data["cn"], retention_days=retention_days)
     of_final = merge_and_prune(of_new, old_data["of"], retention_days=retention_days)
+
+    # 将 Fapix 欧美封面打包成同源 AES 加密分片，彻底防止手机节点拦截 .porn 图床
+    build_fapix_thumb_packs(west_final, password=password, proxy=proxy)
 
     payload = {
         "updated_at": iso_now(),

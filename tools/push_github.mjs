@@ -91,6 +91,12 @@ async function ghFetch(url, token, method = "GET", body = null) {
 async function pushOnlyData(repo, token, message) {
   const targets = ["docs/data.enc"];
   if (fs.existsSync(path.join(ROOT, "docs/sync.enc"))) targets.push("docs/sync.enc");
+  const thumbDir = path.join(ROOT, "docs/t");
+  if (fs.existsSync(thumbDir)) {
+    for (const f of fs.readdirSync(thumbDir)) {
+      if (f.endsWith(".enc")) targets.push(`docs/t/${f}`);
+    }
+  }
   for (const rel of targets) {
     const contentB64 = fs.readFileSync(path.join(ROOT, rel)).toString("base64");
     let sha = undefined;

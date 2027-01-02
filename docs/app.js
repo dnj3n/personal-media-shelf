@@ -15,11 +15,44 @@ const CN_CAT_QUICK = ["全部国产", "探花", "网黄", "大瓜", "传媒精�
 const OF_CAT_QUICK = ["全部OF·微密", "微密/维密", "华语OF", "欧美OF", "维密内衣"];
 const PAGE_BATCH_SIZE = 60;
 
-// 51CG 超清图床 AES-128-CBC 浏览器端实时解密器（带内存 Blob 缓存与懒加载）
+// 51CG 超清图床 AES-128-CBC 浏览器端实时解密器 + Fapix 同源加密分片秒显器
 const CG51_KEY_RAW = new TextEncoder().encode("f5d965df75336270");
 const CG51_IV_RAW = new TextEncoder().encode("97b60394abc2fbe1");
 let cg51CryptoKeyPromise = null;
 const decryptedImgCache = new Map();
+const thumbPackCache = new Map(); // packName -> Promise<Map<itemId, blobUrl>>
+let activeSessionPassword = "";
+
+async function loadThumbPack(packName) {
+  if (!packName || !activeSessionPassword) return null;
+  if (thumbPackCache.has(packName)) return thumbPackCache.get(packName);
+  const task = (async () => {
+    const res = await fetch(`./t/${packName}.enc?v=6`);
+    if (!res.ok) throw new Error(`Pack ${packName} HTTP ${res.status}`);
+    const encJson = await res.json();
+    const mapObj = await decryptPayload(encJson, activeSessionPassword);
+    const out = new Map();
+    for (const [id, b64] of Object.entries(mapObj)) {
+      const bytes = b64ToBytes(b64);
+      const mime = bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : "image/webp";
+      out.set(id, URL.createObjectURL(new Blob([bytes], { type: mime })));
+    }
+    return out;
+  })();
+  thumbPackCache.set(packName, task);
+  try {
+    return await task;
+  } catch (err) {
+    thumbPackCache.delete(packName);
+    return null;
+  }
+}
+
+async function resolvePackedThumb(packName, itemId, fallbackUrl) {
+  const map = await loadThumbPack(packName);
+  if (map && map.has(itemId)) return map.get(itemId);
+  return fallbackUrl;
+}
 
 function getCg51Key() {
   if (!cg51CryptoKeyPromise) {
@@ -64,6 +97,25 @@ const cipherImgObserver =
             if (!entry.isIntersecting) continue;
             const img = entry.target;
             cipherImgObserver.unobserve(img);
+            const packName = img.dataset.thumbPack;
+            const packId = img.dataset.thumbId;
+            if (packName && packId) {
+              resolvePackedThumb(packName, packId, img.dataset.origUrl || "")
+                .then((blobUrl) => {
+                  if (blobUrl) {
+                    img.src = blobUrl;
+                    img.dataset.resolvedSrc = blobUrl;
+                    img.style.opacity = "1";
+                  }
+                })
+                .catch(() => {
+                  if (img.dataset.origUrl) {
+                    img.src = img.dataset.origUrl;
+                    img.style.opacity = "1";
+                  }
+                });
+              continue;
+            }
             const encUrl = img.dataset.cipherUrl;
             if (!encUrl) continue;
             decrypt51cgImageToBlobUrl(encUrl)
@@ -78,7 +130,7 @@ const cipherImgObserver =
               });
           }
         },
-        { rootMargin: "320px 0px" }
+        { rootMargin: "420px 0px" }
       )
     : null;
 
@@ -541,12 +593,13 @@ function buildCardEl(item) {
   const codeHtml = item.code ? `<span class="card-code">${escapeHtml(item.code)}</span>` : "";
 
   const isCipher51 = item.cover_cipher === "51cg";
-  const initialImgSrc = isCipher51 ? "./icon.svg" : hdCover;
+  const hasPack = Boolean(item.cover_pack && activeSessionPassword);
+  const initialImgSrc = isCipher51 || hasPack ? "./icon.svg" : hdCover;
 
   card.innerHTML = `
     <a class="card-link" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
       <div class="thumb-wrap">
-        <img class="thumb-img" src="${escapeHtml(initialImgSrc)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer"${isCipher51 ? ' style="opacity:0.25"' : ""}>
+        <img class="thumb-img" src="${escapeHtml(initialImgSrc)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer"${isCipher51 || hasPack ? ' style="opacity:0.2"' : ""}>
         <div class="badge-tl">${topLeftBadges.join("")}</div>
         ${item.quality ? `<span class="badge-tr">${escapeHtml(item.quality)}</span>` : ""}
         ${hasPreview ? `<button type="button" class="preview-btn" title="原地动态预览">▶ 预览</button>` : `<button type="button" class="preview-btn zoom-btn" title="查看高清大图">🔍 大图</button>`}
@@ -565,10 +618,23 @@ function buildCardEl(item) {
     </div>
   `;
 
-  // 封面高清加载：51CG 走 WebCrypto 懒加载解密，常规源支持高清失败优雅回退
+  // 封面高清加载：Fapix 同源加密分片 / 51CG 实时解密 / 常规直连自动回退
   const img = card.querySelector(".thumb-img");
   let usedFallback = false;
-  if (isCipher51) {
+  if (hasPack) {
+    img.dataset.thumbPack = item.cover_pack;
+    img.dataset.thumbId = item.id;
+    img.dataset.origUrl = hdCover;
+    if (cipherImgObserver) {
+      cipherImgObserver.observe(img);
+    } else {
+      resolvePackedThumb(item.cover_pack, item.id, hdCover).then((u) => {
+        img.src = u;
+        img.dataset.resolvedSrc = u;
+        img.style.opacity = "1";
+      });
+    }
+  } else if (isCipher51) {
     img.dataset.cipherUrl = hdCover;
     if (cipherImgObserver) {
       cipherImgObserver.observe(img);
@@ -913,6 +979,7 @@ async function unlockWithPassword(password, remember) {
     if (!dataRes.ok) throw new Error("未找到加密片单文件 data.enc");
     const encData = await dataRes.json();
     const decrypted = await decryptPayload(encData, password);
+    activeSessionPassword = password;
     appState.data = decrypted;
 
     // 尝试解密云端同步配置 sync.enc（可选）
