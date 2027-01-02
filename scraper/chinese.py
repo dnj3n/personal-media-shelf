@@ -151,51 +151,22 @@ def scrape_chinese(config: dict[str, Any], proxy: str | None = None) -> list[dic
         except Exception as exc:
             print(f"[634.tv] 跳过 {url}: {exc}")
 
-    # 1. 634.tv 国产最新前 6 页（覆盖大量当天与近期最新探花/网黄/大瓜）
-    for page_no in range(1, 7):
+    # 1. 634.tv 国产原生最近更新前 8 页（严格按网站最新入库排序）
+    for page_no in range(1, 9):
         u = f"{BASE_634}/index.php/vod/type/id/5.html" if page_no == 1 else f"{BASE_634}/index.php/vod/type/id/5/page/{page_no}.html"
         grab(u, hint="", rank_base=(page_no - 1) * 40, limit=40)
 
-    # 2. 634.tv 麻豆/国产传媒精品前 2 页
-    for page_no in range(1, 3):
+    # 2. 634.tv 麻豆/国产传媒原生最近更新前 3 页
+    for page_no in range(1, 4):
         u = f"{BASE_634}/index.php/vod/type/id/1.html" if page_no == 1 else f"{BASE_634}/index.php/vod/type/id/1/page/{page_no}.html"
-        grab(u, hint="传媒精品", rank_base=300 + (page_no - 1) * 40, limit=36)
+        grab(u, hint="传媒精品", rank_base=360 + (page_no - 1) * 40, limit=36)
 
-    # 3. 定向专题补抓：高质量探花、顶流网黄、吃瓜大瓜
-    topic_queries = [
-        ("探花", "探花", 24),
-        ("杏吧", "探花", 18),
-        ("吃瓜", "大瓜", 20),
-        ("大瓜", "大瓜", 20),
-        ("泄密", "大瓜", 20),
-        ("糖心", "网黄", 24),
-        ("网红", "网黄", 20),
-        ("玩偶", "网黄", 12),
-    ]
-    for idx_q, (kw, hint, lim) in enumerate(topic_queries):
-        grab(
-            f"{BASE_634}/index.php/vod/search.html?wd={quote(kw)}",
-            hint=hint,
-            rank_base=420 + idx_q * 30,
-            limit=lim,
-        )
-
-    # 4. 如果用户关注了自定义国产博主，顺手定向搜一次
-    for entry in watchlist[:10]:
-        kw = entry["name"]
-        grab(
-            f"{BASE_634}/index.php/vod/search.html?wd={quote(kw)}",
-            hint="",
-            rank_base=260,
-            limit=8,
-        )
-
-    # 5. 补充 51cg1.com 的探花精选 & 热门大瓜 & 必看大瓜，大幅丰富国产探花和大瓜片量
+    # 3. 51cg1.com 探花精选最新 2 页 & 热门/必看大瓜最新 2 页（按真实发布时间倒序，去掉乱序搜索页）
     cg_extra = [
-        (f"{CG51_BASE}/category/thjx/", "探花", 50, 30),
-        (f"{CG51_BASE}/category/thjx/2/", "探花", 90, 25),
-        (f"{CG51_BASE}/category/rdsj/", "大瓜", 60, 30),
-        (f"{CG51_BASE}/category/bkdg/", "大瓜", 110, 25),
+        (f"{CG51_BASE}/category/thjx/", "探花", 40, 30),
+        (f"{CG51_BASE}/category/thjx/2/", "探花", 80, 25),
+        (f"{CG51_BASE}/category/rdsj/", "大瓜", 50, 30),
+        (f"{CG51_BASE}/category/bkdg/", "大瓜", 100, 25),
     ]
     for u51, hint51, rb51, lim51 in cg_extra:
         try:

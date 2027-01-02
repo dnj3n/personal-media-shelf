@@ -176,3 +176,77 @@ def normalize_western_dedup_key(title: str, actors: list[str]) -> str:
     if len(core) < 12 and actors:
         core = f"{actors[0].lower()} {core}".strip()
     return core
+
+
+REUPLOAD_OLD_KEYWORDS = [
+    "upscaled", "remastered", "classic", "vintage", "throwback", "reupload",
+    "re-upload", "old school", "retro", "archive", "best of 202", "best of 201",
+]
+
+
+def is_old_reupload(title: str, min_valid_year: int = 2026) -> bool:
+    """识别欧美/OF 老片搬运翻新（如 2016/2022 拍的片在 2027 年重新上传冒充最新）。
+    检测项：
+    1. 标题含 4 位旧年份（2000 ~ min_valid_year-1，如 2022、2024、2025）
+    2. 标题含欧美厂牌经典 YY.MM.DD / YY MM DD / YY-MM-DD 发行日戳（如 Blacked.16.04.25、Vixen 22 08 19）
+    3. 标题含 MM.DD.YY / DD.MM.YY 旧年份日戳
+    4. 标题含 upscaled / remastered / classic / throwback / reupload 等老片翻新词
+    """
+    low = (title or "").lower()
+    if not low:
+        return False
+
+    for kw in REUPLOAD_OLD_KEYWORDS:
+        if kw in low:
+            return True
+
+    # 1) 明确 4 位年份 2000..2025
+    for m in re.finditer(r"(?<!\d)(20[0-2]\d)(?!\d)", low):
+        yr = int(m.group(1))
+        if 2000 <= yr < min_valid_year:
+            return True
+
+    min_yy = min_valid_year % 100  # 26
+    # 2) YY.MM.DD / YY MM DD / YY-MM-DD（如 Blacked.16.04.25, Vixen 22 09 14）
+    for m in re.finditer(r"(?<!\d)(\d{2})[\s._-](0[1-9]|1[0-2])[\s._-](0[1-9]|[12]\d|3[01])(?!\d)", low):
+        yy = int(m.group(1))
+        if 6 <= yy < min_yy:
+            return True
+
+    # 3) MM/DD/YY 或 MM.DD.YY（如 05.18.22）
+    for m in re.finditer(r"(?<!\d)(0[1-9]|1[0-2])[./-](0[1-9]|[12]\d|3[01])[./-](\d{2})(?!\d)", low):
+        yy = int(m.group(3))
+        if 6 <= yy < min_yy:
+            return True
+
+    return False
+
+
+def parse_relative_age_to_dt(age_text: str) -> tuple[str, str, int]:
+    """将 PornTrex 等站点的 '20 minutes ago' / '3 hours ago' / '2 days ago' 转为 (YYYY-MM-DD, ISO时间戳, 距今分钟数)。"""
+    now = now_shanghai()
+    s = (age_text or "").strip().lower()
+    mins = 0
+    if not s or "just" in s or "second" in s:
+        mins = 1
+    elif "minute" in s:
+        m = re.search(r"(\d+)", s)
+        mins = int(m.group(1)) if m else 30
+    elif "hour" in s:
+        m = re.search(r"(\d+)", s)
+        mins = (int(m.group(1)) if m else 1) * 60
+    elif "today" in s:
+        mins = 180
+    elif "yesterday" in s:
+        mins = 24 * 60
+    else:
+        m = re.search(r"(\d+)\s*(day|week|month|year)", s)
+        if m:
+            val = int(m.group(1))
+            unit = m.group(2)
+            days = val if unit == "day" else (val * 7 if unit == "week" else (val * 30 if unit == "month" else val * 365))
+            mins = days * 1440
+        else:
+            mins = 720
+    dt = now - timedelta(minutes=mins)
+    return dt.strftime("%Y-%m-%d"), dt.isoformat(timespec="seconds"), mins

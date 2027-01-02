@@ -17,11 +17,13 @@ from .common import (
     TZ_SHANGHAI,
     contains_any_keyword,
     format_duration,
+    is_old_reupload,
     iso_now,
     make_item_id,
     match_actress_list,
     normalize_text,
     parse_duration_sec,
+    parse_relative_age_to_dt,
     parse_views_count,
     today_str,
 )
@@ -94,7 +96,10 @@ def _parse_porntrex_cards(html_text: str, subcat: str, actor_hint: str = "", ran
         views = parse_views_count(re.sub(r"[^0-9kmKM.]", "", views_text))
 
         age_text = card.xpath("string(.//ul[contains(@class,'list-unstyled')]/li[1])").strip()
-        date_str = _parse_relative_age_to_date(age_text)
+        date_str, pub_iso, age_mins = parse_relative_age_to_dt(age_text)
+        # 严控新鲜度：非关注博主超过 60 天的老片不混入最新更新
+        if age_mins > 60 * 1440:
+            continue
 
         items.append(
             {
@@ -113,8 +118,8 @@ def _parse_porntrex_cards(html_text: str, subcat: str, actor_hint: str = "", ran
                 "duration": format_duration(dur_sec) or dur_text,
                 "views": views,
                 "date": date_str,
-                "published_at": f"{date_str}T12:00:00+08:00" if date_str != today_str() else batch_ts,
-                "rank": rank_base + idx,
+                "published_at": pub_iso,
+                "rank": age_mins,
             }
         )
     return items
@@ -211,17 +216,12 @@ def scrape_onlyfans_weimi(config: dict[str, Any], proxy: str | None = None) -> l
             seen_urls.add(it["url"])
             raw_items.append(it)
 
-    # ---------- 1. PornTrex 实时最新 OnlyFans + 华语顶流 OF + 维密内衣 ----------
+    # ---------- 1. PornTrex 严格按网站原生最近更新：/tags/onlyfans/ 前 3 页 + /tags/lingerie/ ----------
     ptx_sources = [
         (f"{PTX_BASE}/tags/onlyfans/", "欧美OF", "", 0, 120),
-        (f"{PTX_BASE}/tags/lingerie/", "维密内衣", "", 150, 40),
-        (f"{PTX_BASE}/search/hongkongdoll/", "华语OF", "HongKongDoll", 200, 20),
-        (f"{PTX_BASE}/search/nana-taipei/", "华语OF", "台北娜娜", 230, 18),
-        (f"{PTX_BASE}/search/yuzukitty/", "华语OF", "柚子猫", 260, 15),
-        (f"{PTX_BASE}/search/nicolove/", "华语OF", "NicoLove", 280, 12),
-        (f"{PTX_BASE}/search/sweetie-fox/", "欧美OF", "Sweetie Fox", 300, 15),
-        (f"{PTX_BASE}/search/eva-elfie/", "欧美OF", "Eva Elfie", 320, 15),
-        (f"{PTX_BASE}/search/octokuro/", "欧美OF", "Octokuro", 340, 12),
+        (f"{PTX_BASE}/tags/onlyfans/2/", "欧美OF", "", 120, 120),
+        (f"{PTX_BASE}/tags/onlyfans/3/", "欧美OF", "", 240, 120),
+        (f"{PTX_BASE}/tags/lingerie/", "维密内衣", "", 360, 45),
     ]
     for url, subcat, actor_hint, rank_base, lim in ptx_sources:
         try:
@@ -231,17 +231,16 @@ def scrape_onlyfans_weimi(config: dict[str, Any], proxy: str | None = None) -> l
         except Exception as exc:
             print(f"[PornTrex] 跳过 {url}: {exc}")
 
-    # ---------- 2. 51cg1 微密圈 / 维密 / 华语 OnlyFans / 高颜软萌甜妹 / 网黄合集 ----------
+    # ---------- 2. 51cg1 严格按最新发布时间：微密圈 / 华语 OF / 网黄合集 / 软萌甜妹 / 网红黑料 ----------
     cg_sources = [
-        (f"{CG51_BASE}/search/{quote('微密')}/", "微密/维密", 10, 25),
-        (f"{CG51_BASE}/search/{quote('微密')}/2/", "微密/维密", 40, 25),
-        (f"{CG51_BASE}/search/{quote('维密')}/", "微密/维密", 70, 20),
-        (f"{CG51_BASE}/search/{quote('onlyfans')}/", "华语OF", 15, 25),
-        (f"{CG51_BASE}/search/{quote('onlyfans')}/2/", "华语OF", 45, 25),
-        (f"{CG51_BASE}/category/whhj/", "微密/维密", 20, 30),
-        (f"{CG51_BASE}/category/whhj/2/", "微密/维密", 55, 30),
-        (f"{CG51_BASE}/category/jpll/", "微密/维密", 30, 30),
-        (f"{CG51_BASE}/category/whhl/", "微密/维密", 90, 25),
+        (f"{CG51_BASE}/category/whhj/", "微密/维密", 10, 35),
+        (f"{CG51_BASE}/category/whhj/2/", "微密/维密", 45, 35),
+        (f"{CG51_BASE}/category/whhj/3/", "微密/维密", 80, 30),
+        (f"{CG51_BASE}/category/jpll/", "微密/维密", 20, 30),
+        (f"{CG51_BASE}/category/jpll/2/", "微密/维密", 60, 25),
+        (f"{CG51_BASE}/category/whhl/", "微密/维密", 30, 30),
+        (f"{CG51_BASE}/search/{quote('微密')}/", "微密/维密", 50, 25),
+        (f"{CG51_BASE}/search/{quote('onlyfans')}/", "华语OF", 55, 25),
     ]
     for url, subcat, rank_base, lim in cg_sources:
         try:
@@ -251,15 +250,18 @@ def scrape_onlyfans_weimi(config: dict[str, Any], proxy: str | None = None) -> l
         except Exception as exc:
             print(f"[51CG-OF] 跳过 {url}: {exc}")
 
-    # ---------- 3. 过滤、打标与去重 ----------
+    # ---------- 3. 过滤、防老片重发、打标与去重 ----------
     final_items: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
+    blocked_old = 0
 
     for it in raw_items:
         title = it["title"]
-        # PornTrex 过滤短预告片（OF 完整精剪保底 8 分钟=480s，且严禁重口/低质）
         if it["source"] == "PornTrex":
             if 0 < it["duration_sec"] < 480:
+                continue
+            if is_old_reupload(title, min_valid_year=2026):
+                blocked_old += 1
                 continue
             if contains_any_keyword(title, west_block):
                 continue

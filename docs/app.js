@@ -518,7 +518,7 @@ function buildCardEl(item) {
 
   const topLeftBadges = [];
   if (isWatchlist) {
-    topLeftBadges.push(`<span class="pill pill-gold">★ 名单</span>`);
+    topLeftBadges.push(`<span class="pill pill-gold">♥ 心头好</span>`);
   }
   if (item.studio) {
     topLeftBadges.push(`<span class="pill pill-studio">${escapeHtml(item.studio)}</span>`);

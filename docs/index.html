@@ -6,30 +6,32 @@
   <meta name="referrer" content="no-referrer">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Shelf">
-  <meta name="theme-color" content="#0b0b0f">
-  <title>Shelf</title>
+  <meta name="apple-mobile-web-app-title" content="VELVET">
+  <meta name="theme-color" content="#080509">
+  <title>VELVET · After Dark</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=4">
+  <link rel="stylesheet" href="./styles.css?v=5">
 </head>
 <body>
-  <!-- 密码解锁遮罩 -->
+  <!-- 午夜私密锁屏 -->
   <div id="lock-screen" class="lock-screen">
+    <div class="lock-ambient"></div>
     <div class="lock-card">
       <div class="lock-logo">
-        <img src="./icon.svg" alt="Shelf" width="56" height="56">
+        <img src="./icon.svg" alt="VELVET" width="72" height="72">
       </div>
-      <h1>Shelf</h1>
-      <p class="lock-sub">输入私人访问密码以解锁</p>
+      <h1 class="brand-serif">VELVET</h1>
+      <p class="lock-eyebrow">AFTER DARK · PRIVATE LOUNGE</p>
+      <p class="lock-sub">夜深了，输入私密口令推开帷幕</p>
       <form id="unlock-form" autocomplete="off">
-        <input id="password-input" type="password" placeholder="访问密码" required autocomplete="current-password">
+        <input id="password-input" type="password" placeholder="私密访问口令" required autocomplete="current-password">
         <label class="remember-row">
           <input id="remember-check" type="checkbox" checked>
-          <span>在此设备记住密码（下次免输）</span>
+          <span>记住此设备，下次一触即入</span>
         </label>
-        <button id="unlock-btn" type="submit" class="btn-primary">解锁进入</button>
+        <button id="unlock-btn" type="submit" class="btn-primary">解锁今夜</button>
       </form>
       <p id="lock-error" class="lock-error" hidden></p>
     </div>
@@ -39,6 +41,20 @@
   <div id="app" class="app" hidden>
     <header class="topbar">
       <div class="topbar-inner">
+        <div class="brand-row">
+          <div class="brand-mark">
+            <img src="./icon.svg" alt="" width="24" height="24">
+            <span class="brand-name">VELVET</span>
+            <span class="brand-tag">AFTER DARK</span>
+          </div>
+          <div class="top-actions">
+            <span id="sync-dot" class="sync-dot" title="同步状态"></span>
+            <button id="btn-layout" class="icon-btn" title="切换单列/双列">▦</button>
+            <button id="btn-watchlist" class="icon-btn icon-btn-rose" title="管理心头好名单">♥ 心头好</button>
+            <button id="btn-lock" class="icon-btn" title="锁定退出">🔒</button>
+          </div>
+        </div>
+
         <div class="region-tabs" role="tablist">
           <button class="region-tab active" data-region="jp" role="tab">
             日本 <span id="badge-jp" class="tab-badge">0</span>
@@ -53,63 +69,57 @@
             OF·微密 <span id="badge-of" class="tab-badge">0</span>
           </button>
         </div>
-        <div class="top-actions">
-          <span id="sync-dot" class="sync-dot" title="同步状态"></span>
-          <button id="btn-layout" class="icon-btn" title="切换单列/双列">▦</button>
-          <button id="btn-watchlist" class="icon-btn" title="管理我的名单">★ 名单</button>
-          <button id="btn-lock" class="icon-btn" title="锁定退出">🔒</button>
-        </div>
       </div>
 
-      <!-- 单手快捷筛选栏 -->
+      <!-- 快捷筛选与搜索 -->
       <div class="filter-bar">
         <div class="filter-chips">
-          <button class="chip active" data-mode="all">全部</button>
-          <button class="chip" data-mode="watchlist">★ 仅名单</button>
-          <button class="chip" data-mode="curated">✦ 仅精选</button>
+          <button class="chip active" data-mode="all">全部最新</button>
+          <button class="chip" data-mode="watchlist">♥ 只看心头好</button>
+          <button class="chip" data-mode="curated">✦ 探索新面孔</button>
           <button id="btn-hide-watched" class="chip toggle-chip active">隐藏已看</button>
         </div>
         <div class="search-wrap">
-          <input id="search-input" type="search" placeholder="搜女优 / 番号 / 厂牌..." enterkeyhint="search">
+          <input id="search-input" type="search" placeholder="搜女神 / 番号 / 厂牌 / 探花..." enterkeyhint="search">
           <button id="btn-clear-search" class="clear-search" hidden>×</button>
         </div>
       </div>
 
-      <!-- 欧美快捷厂牌胶囊（切换欧美时自动显示） -->
+      <!-- 子分类/厂牌流光胶囊 -->
       <div id="studio-bar" class="studio-bar" hidden></div>
     </header>
 
     <main class="main-content">
       <div id="meta-strip" class="meta-strip"></div>
 
-      <!-- 置顶：我的名单近期更新 -->
+      <!-- 置顶：心头好近期新作 -->
       <section id="watchlist-section" class="watchlist-section" hidden>
         <div class="section-head">
-          <h2 class="section-title">★ 我的名单近期更新</h2>
+          <h2 class="section-title">♥ 心头好 · 最新动态</h2>
           <span id="watchlist-count" class="section-sub"></span>
         </div>
         <div id="watchlist-grid" class="card-grid"></div>
       </section>
 
-      <!-- 主流：按当天更新往后倒序分组 -->
+      <!-- 主流：严格按网站最近更新倒序 -->
       <section id="feed-section" class="feed-section"></section>
 
       <div id="load-more-wrap" class="load-more-wrap" hidden>
-        <button id="btn-load-more" class="btn-secondary">加载更多</button>
+        <button id="btn-load-more" class="btn-secondary">继续探索更多</button>
       </div>
 
       <div id="empty-state" class="empty-state" hidden>
-        <p>当前筛选条件下没有未看影片</p>
+        <p>这一页已经看光了</p>
         <button id="btn-reset-filters" class="btn-secondary">重置筛选 / 显示已看</button>
       </div>
     </main>
   </div>
 
-  <!-- 名单管理与同步抽屉 -->
+  <!-- 名单管理抽屉 -->
   <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
   <aside id="watchlist-drawer" class="drawer" hidden>
     <div class="drawer-header">
-      <h2>管理关注名单</h2>
+      <h2>♥ 我的心头好名单</h2>
       <button id="btn-close-drawer" class="icon-btn">✕</button>
     </div>
     <div class="drawer-body">
@@ -118,7 +128,7 @@
           <span id="sync-status-text">同步状态：检查中...</span>
           <button id="btn-force-sync" class="btn-mini">立即同步</button>
         </div>
-        <p class="sync-hint">在这里增删女优/博主，或给影片标「已看」，手机和电脑会自动同步，下一次云端抓片立刻生效。</p>
+        <p class="sync-hint">在这里增删女神/欧美或国产博主，手机与电脑云端自动互通，下一次自动抓片立刻生效。</p>
       </div>
 
       <div class="drawer-tabs">
@@ -129,15 +139,15 @@
       </div>
 
       <form id="add-name-form" class="add-name-form">
-        <input id="add-name-input" type="text" placeholder="输入女优、欧美或国产探花/网黄名" required>
-        <button type="submit" class="btn-primary-sm">添加</button>
+        <input id="add-name-input" type="text" placeholder="输入女神、欧美或国产博主名" required>
+        <button type="submit" class="btn-primary-sm">收入名单</button>
       </form>
 
       <div id="drawer-list" class="name-tags"></div>
     </div>
   </aside>
 
-  <!-- 高清大图预览弹层（适用于无视频流的国产超清封面等） -->
+  <!-- 高清大图预览弹层 -->
   <div id="lightbox" class="lightbox" hidden>
     <div class="lightbox-inner">
       <button id="lightbox-close" class="lightbox-close">✕</button>
@@ -151,6 +161,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./app.js?v=4" type="module"></script>
+  <script src="./app.js?v=5" type="module"></script>
 </body>
 </html>

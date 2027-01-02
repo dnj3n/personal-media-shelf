@@ -1,15 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#18181f"/>
-      <stop offset="100%" stop-color="#0b0b0f"/>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#2a0c18"/>
+      <stop offset="55%" stop-color="#12070d"/>
+      <stop offset="100%" stop-color="#070408"/>
+    </radialGradient>
+    <linearGradient id="lipTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff4d79"/>
+      <stop offset="50%" stop-color="#e11d48"/>
+      <stop offset="100%" stop-color="#9f1239"/>
     </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f59e0b"/>
-      <stop offset="100%" stop-color="#ef4444"/>
+    <linearGradient id="lipBot" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="45%" stop-color="#e11d48"/>
+      <stop offset="100%" stop-color="#881337"/>
     </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect x="86" y="116" width="340" height="280" rx="44" fill="#23232e" stroke="#363646" stroke-width="10"/>
-  <polygon points="222,196 326,256 222,316" fill="url(#accent)"/>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="rgba(244,63,94,0.22)" stroke-width="3"/>
+  <g filter="url(#glow)">
+    <!-- 上唇魅惑曲线 -->
+    <path d="M108 258 C142 214, 198 182, 232 206 C246 216, 252 222, 256 222 C260 222, 266 216, 280 206 C314 182, 370 214, 404 258 C356 248, 304 244, 256 254 C208 244, 156 248, 108 258 Z" fill="url(#lipTop)"/>
+    <!-- 下唇饱满微张曲线 -->
+    <path d="M114 266 C164 268, 214 274, 256 274 C298 274, 348 268, 398 266 C366 322, 316 352, 256 352 C196 352, 146 322, 114 266 Z" fill="url(#lipBot)"/>
+    <!-- 水光高光点 -->
+    <path d="M214 316 C236 326, 276 326, 298 314" fill="none" stroke="rgba(255,228,236,0.75)" stroke-width="8" stroke-linecap="round"/>
+  </g>
 </svg>

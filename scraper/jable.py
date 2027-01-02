@@ -134,20 +134,17 @@ def _parse_jable_page(content: str) -> list[dict[str, Any]]:
 
 
 def scrape_jable(config: dict[str, Any], proxy: str | None = None, max_pages: int = 8) -> list[dict[str, Any]]:
-    """抓取 Jable 最近更新（前 max_pages 页）+ 最新上市（前 2 页），翻页遇盾自动切换新上下文重试。"""
+    """严格按 Jable「最近更新」原生顺序抓取前 max_pages 页（过滤杂片，名单外完全保留网站原生最新排序）。"""
     watchlist = config.get("jp_actresses", [])
     curated_prefixes = config.get("jp_curated_prefixes", {})
     curated_actresses = config.get("jp_curated_actresses", [])
     block_keywords = config.get("jp_block_keywords", [])
 
-    # 抓取目标：最近更新前 max_pages 页 + 最新上市前 2 页，让日本片单充实耐刷
+    # 严格只抓 Jable 最近更新页，确保名单之外 100% 忠于网站最近更新顺序
     target_urls: list[tuple[str, int]] = []
     for pn in range(1, max_pages + 1):
         u = "https://jable.tv/latest-updates/" if pn == 1 else f"https://jable.tv/latest-updates/{pn}/"
         target_urls.append((u, (pn - 1) * 100))
-    for pn in range(1, 3):
-        u = "https://jable.tv/new-release/" if pn == 1 else f"https://jable.tv/new-release/{pn}/"
-        target_urls.append((u, 900 + (pn - 1) * 100))
 
     raw_items: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
