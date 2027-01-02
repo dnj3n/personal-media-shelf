@@ -2,8 +2,8 @@ name: Daily Media Shelf Update
 
 on:
   schedule:
-    # 北京时间每天 08:30 与 20:30 自动更新
-    - cron: "30 0,12 * * *"
+    # 北京时间每天 08:30、15:30、22:30 自动更新（一天 3 次）
+    - cron: "30 0,7,14 * * *"
   workflow_dispatch:
 
 permissions:
