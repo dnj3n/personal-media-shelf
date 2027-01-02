@@ -31,7 +31,7 @@ foreach ($p in @(7897,7895,7892,7890,10808,10809)) {
 }
 
 Write-Host "[1/2] 正在走本机梯子抓取最新日本与欧美片单..." -ForegroundColor Yellow
-python (Join-Path $Root "scraper\build_data.py") --password $env:MEDIA_RADAR_PASSWORD --jable-pages 5
+python (Join-Path $Root "scraper\build_data.py") --password $env:MEDIA_RADAR_PASSWORD --jable-pages 8
 
 Write-Host "[2/2] 正在推送加密片单到 GitHub Pages..." -ForegroundColor Yellow
 node (Join-Path $Root "tools\push_github.mjs") --repo $env:MEDIA_RADAR_REPO --token $env:SYNC_GIST_TOKEN --only-data --message "chore: manual local sync"

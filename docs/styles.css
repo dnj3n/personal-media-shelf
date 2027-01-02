@@ -181,14 +181,15 @@ html, body {
   border: none;
   background: transparent;
   color: var(--text-muted);
-  padding: 7px 14px;
+  padding: 7px 11px;
   border-radius: 9px;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
 }
 
 .region-tab.active {
@@ -842,6 +843,82 @@ html, body {
 }
 
 .name-tag button:hover { color: var(--rose); }
+
+/* 加载更多 & 高清大图预览弹层 */
+.load-more-wrap {
+  text-align: center;
+  padding: 16px 0 10px;
+}
+
+.load-more-wrap .btn-secondary {
+  min-width: 200px;
+  padding: 12px 24px;
+  font-weight: 600;
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(16px + var(--safe-top)) 16px calc(20px + var(--safe-bottom));
+}
+
+.lightbox-inner {
+  width: 100%;
+  max-width: 720px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: -8px;
+  right: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(20, 20, 28, 0.9);
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.lightbox-img {
+  width: 100%;
+  max-height: 68dvh;
+  object-fit: contain;
+  border-radius: 14px;
+  background: #14141b;
+}
+
+.lightbox-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lightbox-title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #f3f4f6;
+}
+
+.lightbox-go {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
 
 /* Toast */
 .toast {

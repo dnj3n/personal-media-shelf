@@ -60,7 +60,8 @@
     "OPPAI": ["PPPE", "PPPD"],
     "Tameike": ["MEYD"],
     "Fitch": ["JUFE", "JUSD"],
-    "Madonna / Muku": ["MUKC", "MUKD"]
+    "Madonna / Muku": ["MUKC", "MUKD"],
+    "本中 / 溜池 / 妄想": ["HMN", "WAAA", "CJOD", "MVSD", "DASD", "MEYD", "PPPE", "BLK", "MISM", "NIMA", "ROYD", "DASS"]
   },
   "jp_curated_actresses": [
     "石川澪", "河北彩花", "河北彩伽", "瀬戸環奈", "濑户环奈", "八木奈々", "八木奈奈",
@@ -129,6 +130,22 @@
     "torture", "whipping", "gagged", "bondage", "cuckold humiliation", "foot worship only",
     "joi", "chastity", "parody comedy", "webcam rip", "chaturbate", "camwhore", "tik tok",
     "hentaied", "tentacle", "tentacles", "monster", "alien", "cosplay monster"
+  ],
+  "cn_watchlist": [
+    { "name": "糖心Vlog", "aliases": ["糖心vlog", "糖心"] },
+    { "name": "玩偶姐姐", "aliases": ["玩偶姐姐", "hongkongdoll", "玩偶"] },
+    { "name": "柚子猫", "aliases": ["柚子猫"] },
+    { "name": "NicoLove", "aliases": ["nicolove"] },
+    { "name": "小宝探花", "aliases": ["小宝探花", "小宝寻花"] },
+    { "name": "杏吧探花", "aliases": ["杏吧"] },
+    { "name": "李寻欢", "aliases": ["李寻欢"] },
+    { "name": "文轩探花", "aliases": ["文轩"] },
+    { "name": "渣男探花", "aliases": ["渣男探花"] },
+    { "name": "美缝有约", "aliases": ["美缝有约"] }
+  ],
+  "cn_block_keywords": [
+    "男同", "基佬", "人妖", "伪娘", "重口", "喝尿", "吃屎", "拳交", "老太婆", "60岁", "70岁",
+    "大妈", "肥婆", "坦克", "广告", "澳门威尼斯", "博彩", "动漫", "里番", "3D动画", "AI换脸低质"
   ],
   "west_min_duration_sec": 720,
   "retention_days": 30

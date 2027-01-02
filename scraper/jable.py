@@ -133,48 +133,80 @@ def _parse_jable_page(content: str) -> list[dict[str, Any]]:
     return results
 
 
-def scrape_jable(config: dict[str, Any], proxy: str | None = None, max_pages: int = 5) -> list[dict[str, Any]]:
-    """抓取 Jable 最近更新前 max_pages 页，匹配名单女优与大厂高质精选。"""
+def scrape_jable(config: dict[str, Any], proxy: str | None = None, max_pages: int = 8) -> list[dict[str, Any]]:
+    """抓取 Jable 最近更新（前 max_pages 页）+ 最新上市（前 2 页），翻页遇盾自动切换新上下文重试。"""
     watchlist = config.get("jp_actresses", [])
     curated_prefixes = config.get("jp_curated_prefixes", {})
     curated_actresses = config.get("jp_curated_actresses", [])
     block_keywords = config.get("jp_block_keywords", [])
+
+    # 抓取目标：最近更新前 max_pages 页 + 最新上市前 2 页，让日本片单充实耐刷
+    target_urls: list[tuple[str, int]] = []
+    for pn in range(1, max_pages + 1):
+        u = "https://jable.tv/latest-updates/" if pn == 1 else f"https://jable.tv/latest-updates/{pn}/"
+        target_urls.append((u, (pn - 1) * 100))
+    for pn in range(1, 3):
+        u = "https://jable.tv/new-release/" if pn == 1 else f"https://jable.tv/new-release/{pn}/"
+        target_urls.append((u, 900 + (pn - 1) * 100))
 
     raw_items: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
 
     with sync_playwright() as p:
         ctx, profile_dir = _launch_persistent(p, proxy)
-        try:
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+
+        def restart_ctx():
+            nonlocal ctx, profile_dir, page
+            try:
+                ctx.close()
+            except Exception:
+                pass
+            shutil.rmtree(profile_dir, ignore_errors=True)
+            ctx, profile_dir = _launch_persistent(p, proxy)
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
 
-            for page_num in range(1, max_pages + 1):
-                url = (
-                    "https://jable.tv/latest-updates/"
-                    if page_num == 1
-                    else f"https://jable.tv/latest-updates/{page_num}/"
-                )
-                try:
-                    if page_num > 1:
-                        page.wait_for_timeout(1800)
-                    page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                    content = _wait_cloudflare(page, max_wait_sec=24 if page_num == 1 else 18)
-                    parsed = _parse_jable_page(content)
-                    print(f"[Jable] 第 {page_num} 页抓到 {len(parsed)} 部 (title={page.title()[:40]!r})")
-                    if not parsed:
+        consecutive_fails = 0
+        try:
+            for idx_u, (url, rank_base) in enumerate(target_urls):
+                parsed: list[dict[str, Any]] = []
+                for attempt in range(2):
+                    try:
+                        if idx_u > 0 or attempt > 0:
+                            page.wait_for_timeout(1400)
+                        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                        content = _wait_cloudflare(page, max_wait_sec=20 if attempt == 0 else 22)
+                        parsed = _parse_jable_page(content)
+                        if parsed:
+                            break
+                        if attempt == 0:
+                            print(f"[Jable] {url} 触发防护，自动切换新上下文重试...")
+                            restart_ctx()
+                    except Exception as exc:
+                        print(f"[Jable] {url} 尝试 {attempt + 1} 失败: {exc}")
+                        if attempt == 0:
+                            restart_ctx()
+
+                print(f"[Jable] {url} 抓到 {len(parsed)} 部")
+                if not parsed:
+                    consecutive_fails += 1
+                    if consecutive_fails >= 3:
+                        print("[Jable] 连续 3 页未返回，提前结束本次翻页")
                         break
-                    for idx, item in enumerate(parsed):
-                        if item["url"] in seen_urls:
-                            continue
-                        seen_urls.add(item["url"])
-                        item["page_rank"] = (page_num - 1) * 100 + idx
-                        raw_items.append(item)
-                except Exception as exc:
-                    print(f"[Jable] 第 {page_num} 页失败: {exc}")
-                    if page_num == 1:
-                        break
+                    continue
+
+                consecutive_fails = 0
+                for idx, item in enumerate(parsed):
+                    if item["url"] in seen_urls:
+                        continue
+                    seen_urls.add(item["url"])
+                    item["page_rank"] = rank_base + idx
+                    raw_items.append(item)
         finally:
-            ctx.close()
+            try:
+                ctx.close()
+            except Exception:
+                pass
             shutil.rmtree(profile_dir, ignore_errors=True)
 
     today = today_str()
@@ -186,14 +218,11 @@ def scrape_jable(config: dict[str, Any], proxy: str | None = None, max_pages: in
         code = item["code"]
         dur_sec = item["duration_sec"]
 
-        # 过滤太短的片段（Jable 正片通常 >= 30 分钟，保底 20 分钟）
+        # 过滤太短的片段（保底 20 分钟）
         if 0 < dur_sec < 1200:
             continue
 
-        # 1) 检查是否命中用户的收藏女优名单
         matched_watchlist = match_actress_list(title, watchlist)
-
-        # 2) 非名单女优，走大厂 / 高颜值扩展池 / 高赞精选过滤，并应用黑名单
         is_watchlist = len(matched_watchlist) > 0
         if not is_watchlist and contains_any_keyword(title, block_keywords):
             continue
@@ -201,13 +230,18 @@ def scrape_jable(config: dict[str, Any], proxy: str | None = None, max_pages: in
         studio = match_studio_prefix(code, curated_prefixes)
         matched_curated_actress = [a for a in curated_actresses if a.lower() in title.lower()]
 
-        # 过滤 FC2 乱码无名素人（除非特别高赞且不命中黑名单）
         is_fc2 = code.startswith("FC2")
         if is_fc2 and not is_watchlist:
             continue
 
-        # 判定是否入选精选池：命中名单女优 OR 命中指定大厂 OR 命中同审美高颜扩展女优 OR Jable高赞新作
-        is_high_quality_pick = bool(studio or matched_curated_actress or item["likes"] >= 60)
+        # 放宽优质入选阈值，保留足够丰富的非黑名单正规大厂/人气新片，避免刷几下就到底
+        is_high_quality_pick = bool(
+            studio
+            or matched_curated_actress
+            or item["likes"] >= 15
+            or item["views"] >= 5000
+            or (code and "-" in code)
+        )
         if not is_watchlist and not is_high_quality_pick:
             continue
 

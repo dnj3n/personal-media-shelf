@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 from scraper.common import detect_proxy, iso_now, today_str, TZ_SHANGHAI
 from scraper.jable import scrape_jable
 from scraper.western import scrape_western
+from scraper.chinese import scrape_chinese
 from scraper.sync_gist import fetch_gist_state, merge_config_with_user_state
 
 DEFAULT_CONFIG_PATH = ROOT / "config" / "watchlist.default.json"
@@ -31,7 +32,7 @@ ENCRYPT_SCRIPT = ROOT / "tools" / "encrypt.mjs"
 def load_previous_items(password: str) -> dict[str, list[dict[str, Any]]]:
     """若仓库已存在加密的 docs/data.enc，先用密码解密恢复近 30 天历史记录，全程无需明文入库。"""
     if not DOCS_DATA_ENC.exists() or not password:
-        return {"jp": [], "west": []}
+        return {"jp": [], "west": [], "cn": []}
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".json") as tf:
@@ -44,15 +45,16 @@ def load_previous_items(password: str) -> dict[str, list[dict[str, Any]]]:
         )
         if res.returncode != 0:
             print("[Build] 现有 data.enc 解密跳过（可能是首次更换密码），从零构建。")
-            return {"jp": [], "west": []}
+            return {"jp": [], "west": [], "cn": []}
         old_data = json.loads(tmp_path.read_text(encoding="utf-8"))
         return {
             "jp": old_data.get("jp", []),
             "west": old_data.get("west", []),
+            "cn": old_data.get("cn", []),
         }
     except Exception as exc:
         print(f"[Build] 读取历史数据失败（忽略）: {exc}")
-        return {"jp": [], "west": []}
+        return {"jp": [], "west": [], "cn": []}
     finally:
         if tmp_path and tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
@@ -62,7 +64,7 @@ def merge_and_prune(
     new_items: list[dict[str, Any]],
     old_items: list[dict[str, Any]],
     retention_days: int = 30,
-    max_items: int = 360,
+    max_items: int = 600,
 ) -> list[dict[str, Any]]:
     """合并新旧数据：保留旧片首次出现的日期（让“当天更新”真实准确），同时刷新观看数/名单状态并按日期倒序。"""
     cutoff = (datetime.now(TZ_SHANGHAI) - timedelta(days=retention_days)).strftime("%Y-%m-%d")
@@ -111,9 +113,10 @@ def merge_and_prune(
 def run_build(
     password: str,
     proxy: str | None = None,
-    jable_pages: int = 5,
+    jable_pages: int = 8,
     skip_jp: bool = False,
     skip_west: bool = False,
+    skip_cn: bool = False,
     save_dev_plain: bool = False,
 ) -> dict[str, Any]:
     base_cfg = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
@@ -132,6 +135,7 @@ def run_build(
 
     jp_new: list[dict[str, Any]] = []
     west_new: list[dict[str, Any]] = []
+    cn_new: list[dict[str, Any]] = []
 
     if not skip_jp:
         try:
@@ -145,9 +149,16 @@ def run_build(
         except Exception as exc:
             print(f"[Build] 欧美区抓取异常（保留历史数据）: {exc}")
 
+    if not skip_cn:
+        try:
+            cn_new = scrape_chinese(cfg, proxy=proxy)
+        except Exception as exc:
+            print(f"[Build] 国产区抓取异常（保留历史数据）: {exc}")
+
     retention_days = int(cfg.get("retention_days", 30))
     jp_final = merge_and_prune(jp_new, old_data["jp"], retention_days=retention_days)
     west_final = merge_and_prune(west_new, old_data["west"], retention_days=retention_days)
+    cn_final = merge_and_prune(cn_new, old_data["cn"], retention_days=retention_days)
 
     payload = {
         "updated_at": iso_now(),
@@ -157,14 +168,18 @@ def run_build(
             "jp_watchlist": sum(1 for x in jp_final if x.get("is_watchlist")),
             "west_total": len(west_final),
             "west_watchlist": sum(1 for x in west_final if x.get("is_watchlist")),
+            "cn_total": len(cn_final),
+            "cn_watchlist": sum(1 for x in cn_final if x.get("is_watchlist")),
         },
         "defaults": {
             "jp_actresses": [x["name"] for x in base_cfg.get("jp_actresses", [])],
             "west_watchlist": [x["name"] for x in base_cfg.get("west_watchlist", [])],
             "west_studios": [x["name"] for x in base_cfg.get("west_curated_studios", [])],
+            "cn_watchlist": [x["name"] for x in base_cfg.get("cn_watchlist", [])],
         },
         "jp": jp_final,
         "west": west_final,
+        "cn": cn_final,
     }
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -183,7 +198,8 @@ def run_build(
 
     print(
         f"[Build] 完成！日本 {payload['stats']['jp_total']} 部（名单 {payload['stats']['jp_watchlist']}），"
-        f"欧美 {payload['stats']['west_total']} 部（名单 {payload['stats']['west_watchlist']}）。"
+        f"欧美 {payload['stats']['west_total']} 部（名单 {payload['stats']['west_watchlist']}），"
+        f"国产 {payload['stats']['cn_total']} 部（关注 {payload['stats']['cn_watchlist']}）。"
     )
     return payload
 
@@ -192,9 +208,10 @@ def main():
     parser = argparse.ArgumentParser(description="Media Radar 数据抓取与加密构建")
     parser.add_argument("--password", default=os.environ.get("MEDIA_RADAR_PASSWORD", ""), help="前端访问密码（用于 AES 加密）")
     parser.add_argument("--proxy", default="", help="手动指定代理，如 http://127.0.0.1:7897；留空则自动探测")
-    parser.add_argument("--jable-pages", type=int, default=5, help="抓取 Jable 最近更新页数")
+    parser.add_argument("--jable-pages", type=int, default=8, help="抓取 Jable 最近更新页数")
     parser.add_argument("--skip-jp", action="store_true")
     parser.add_argument("--skip-west", action="store_true")
+    parser.add_argument("--skip-cn", action="store_true")
     parser.add_argument("--keep-dev", action="store_true", help="保留 .cache/data.dev.json 供本地检查")
     args = parser.parse_args()
 
@@ -205,6 +222,7 @@ def main():
         jable_pages=args.jable_pages,
         skip_jp=args.skip_jp,
         skip_west=args.skip_west,
+        skip_cn=args.skip_cn,
         save_dev_plain=args.keep_dev,
     )
 

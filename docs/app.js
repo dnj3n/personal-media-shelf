@@ -11,6 +11,8 @@ const LS_PREFS = "ms_prefs_v1";
 const GIST_FILENAME = "media_radar_state.json";
 
 const WEST_STUDIO_QUICK = ["全部厂牌", "Vixen", "Blacked", "Deeper", "Tushy", "Slayed", "Nubile Films", "Bellesa", "SexArt", "个人向"];
+const CN_CAT_QUICK = ["全部国产", "探花", "网黄", "大瓜", "传媒精品"];
+const PAGE_BATCH_SIZE = 60;
 
 const appState = {
   data: null,
@@ -23,6 +25,8 @@ const appState = {
     custom_jp_remove: [],
     custom_west_add: [],
     custom_west_remove: [],
+    custom_cn_add: [],
+    custom_cn_remove: [],
     updated_at: "",
   },
   region: "jp",
@@ -30,6 +34,8 @@ const appState = {
   hideWatched: true,
   search: "",
   studioFilter: "全部厂牌",
+  cnCatFilter: "全部国产",
+  visibleLimit: PAGE_BATCH_SIZE,
   drawerTab: "jp",
   mobileTwoCol: false,
   syncTimer: null,
@@ -75,7 +81,7 @@ async function decryptPayload(encJson, password) {
 function loadLocalPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(LS_PREFS) || "{}");
-    if (p.region === "jp" || p.region === "west") appState.region = p.region;
+    if (p.region === "jp" || p.region === "west" || p.region === "cn") appState.region = p.region;
     if (typeof p.hideWatched === "boolean") appState.hideWatched = p.hideWatched;
     if (typeof p.mobileTwoCol === "boolean") appState.mobileTwoCol = p.mobileTwoCol;
   } catch {}
@@ -141,6 +147,8 @@ function mergeStates(localSt, remoteSt) {
     custom_jp_remove: primary.custom_jp_remove || [],
     custom_west_add: primary.custom_west_add || [],
     custom_west_remove: primary.custom_west_remove || [],
+    custom_cn_add: primary.custom_cn_add || [],
+    custom_cn_remove: primary.custom_cn_remove || [],
     updated_at: primary.updated_at || new Date().toISOString(),
   };
 }
@@ -210,17 +218,17 @@ async function pushGistStateNow() {
 
 // ---------------- 名单计算与动态匹配 ----------------
 
+function getRegionKeys(region) {
+  if (region === "jp") return { add: "custom_jp_add", rem: "custom_jp_remove", label: "日本", defKey: "jp_actresses" };
+  if (region === "west") return { add: "custom_west_add", rem: "custom_west_remove", label: "欧美", defKey: "west_watchlist" };
+  return { add: "custom_cn_add", rem: "custom_cn_remove", label: "国产", defKey: "cn_watchlist" };
+}
+
 function getEffectiveWatchlist(region) {
-  const defaults =
-    region === "jp"
-      ? appState.data?.defaults?.jp_actresses || []
-      : appState.data?.defaults?.west_watchlist || [];
-  const added = region === "jp" ? appState.userState.custom_jp_add : appState.userState.custom_west_add;
-  const removed = new Set(
-    (region === "jp" ? appState.userState.custom_jp_remove : appState.userState.custom_west_remove).map((x) =>
-      x.toLowerCase()
-    )
-  );
+  const keys = getRegionKeys(region);
+  const defaults = appState.data?.defaults?.[keys.defKey] || [];
+  const added = appState.userState[keys.add] || [];
+  const removed = new Set((appState.userState[keys.rem] || []).map((x) => x.toLowerCase()));
   const out = [];
   const seen = new Set();
   for (const name of [...added, ...defaults]) {
@@ -233,22 +241,14 @@ function getEffectiveWatchlist(region) {
 }
 
 function isItemInWatchlist(item) {
-  const region = item.region;
-  const removed = new Set(
-    (region === "jp" ? appState.userState.custom_jp_remove : appState.userState.custom_west_remove).map((x) =>
-      x.toLowerCase()
-    )
-  );
-  const added = (region === "jp" ? appState.userState.custom_jp_add : appState.userState.custom_west_add).map((x) =>
-    x.toLowerCase()
-  );
+  const keys = getRegionKeys(item.region);
+  const removed = new Set((appState.userState[keys.rem] || []).map((x) => x.toLowerCase()));
+  const added = (appState.userState[keys.add] || []).map((x) => x.toLowerCase());
 
-  // 如果用户刚在手机上新增了某位女优/博主，前端即时高亮生效，不等下一次抓取
   const blob = `${item.title} ${(item.actors || []).join(" ")}`.toLowerCase();
   if (added.some((name) => name && blob.includes(name))) return true;
 
   if (item.is_watchlist) {
-    // 若该片关联的所有名单女优都被用户移除了，则不再算名单
     if ((item.actors || []).length > 0 && item.actors.every((a) => removed.has(a.toLowerCase()))) {
       return false;
     }
@@ -260,25 +260,23 @@ function isItemInWatchlist(item) {
 function addNameToWatchlist(region, rawName) {
   const name = rawName.trim();
   if (!name) return;
-  const addKey = region === "jp" ? "custom_jp_add" : "custom_west_add";
-  const remKey = region === "jp" ? "custom_jp_remove" : "custom_west_remove";
-  appState.userState[remKey] = appState.userState[remKey].filter((x) => x.toLowerCase() !== name.toLowerCase());
-  if (!appState.userState[addKey].some((x) => x.toLowerCase() === name.toLowerCase())) {
-    appState.userState[addKey].unshift(name);
+  const keys = getRegionKeys(region);
+  appState.userState[keys.rem] = (appState.userState[keys.rem] || []).filter((x) => x.toLowerCase() !== name.toLowerCase());
+  if (!(appState.userState[keys.add] || []).some((x) => x.toLowerCase() === name.toLowerCase())) {
+    appState.userState[keys.add] = [name, ...(appState.userState[keys.add] || [])];
   }
   schedulePushGist();
   renderAll();
   renderDrawerList();
-  showToast(`已加入${region === "jp" ? "日本" : "欧美"}名单：${name}`);
+  showToast(`已加入${keys.label}名单：${name}`);
 }
 
 function removeNameFromWatchlist(region, rawName) {
   const name = rawName.trim();
-  const addKey = region === "jp" ? "custom_jp_add" : "custom_west_add";
-  const remKey = region === "jp" ? "custom_jp_remove" : "custom_west_remove";
-  appState.userState[addKey] = appState.userState[addKey].filter((x) => x.toLowerCase() !== name.toLowerCase());
-  if (!appState.userState[remKey].some((x) => x.toLowerCase() === name.toLowerCase())) {
-    appState.userState[remKey].push(name);
+  const keys = getRegionKeys(region);
+  appState.userState[keys.add] = (appState.userState[keys.add] || []).filter((x) => x.toLowerCase() !== name.toLowerCase());
+  if (!(appState.userState[keys.rem] || []).some((x) => x.toLowerCase() === name.toLowerCase())) {
+    appState.userState[keys.rem] = [...(appState.userState[keys.rem] || []), name];
   }
   schedulePushGist();
   renderAll();
@@ -420,6 +418,18 @@ function startCardPreview(thumbWrap, imgEl, btnEl, item, originalCover) {
   };
 }
 
+function openLightbox(imgUrl, title, playUrl) {
+  document.getElementById("lightbox-img").src = imgUrl;
+  document.getElementById("lightbox-title").textContent = title;
+  document.getElementById("lightbox-go").href = playUrl;
+  document.getElementById("lightbox").hidden = false;
+}
+
+function closeLightbox() {
+  document.getElementById("lightbox").hidden = true;
+  document.getElementById("lightbox-img").src = "";
+}
+
 function buildCardEl(item) {
   const watchedSet = new Set(appState.userState.watched);
   const isWatched = watchedSet.has(item.id);
@@ -441,9 +451,7 @@ function buildCardEl(item) {
   } else if (!isWatchlist && item.reason) {
     topLeftBadges.push(`<span class="pill pill-studio">${escapeHtml(item.reason)}</span>`);
   }
-  if (hasPreview) {
-    topLeftBadges.push(`<span class="badge-source-top">${escapeHtml(item.source)}</span>`);
-  }
+  topLeftBadges.push(`<span class="badge-source-top">${escapeHtml(item.source)}</span>`);
 
   const actorsHtml = (item.actors || [])
     .slice(0, 2)
@@ -464,7 +472,7 @@ function buildCardEl(item) {
         <img class="thumb-img" src="${escapeHtml(hdCover)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer">
         <div class="badge-tl">${topLeftBadges.join("")}</div>
         ${item.quality ? `<span class="badge-tr">${escapeHtml(item.quality)}</span>` : ""}
-        ${hasPreview ? `<button type="button" class="preview-btn" title="原地动态预览">▶ 预览</button>` : `<span class="badge-bl">${escapeHtml(item.source)}</span>`}
+        ${hasPreview ? `<button type="button" class="preview-btn" title="原地动态预览">▶ 预览</button>` : `<button type="button" class="preview-btn zoom-btn" title="查看高清大图">🔍 大图</button>`}
         ${item.duration ? `<span class="badge-br">${escapeHtml(item.duration)}</span>` : ""}
       </div>
       <div class="card-body">
@@ -493,10 +501,10 @@ function buildCardEl(item) {
     img.src = "./icon.svg";
   });
 
-  // 预览按钮（手机点击 & 电脑悬停）
+  // 预览按钮（MP4/多帧原地预览；无视频流时点开高清大图弹层）
   const thumbWrap = card.querySelector(".thumb-wrap");
   const previewBtn = card.querySelector(".preview-btn");
-  if (previewBtn) {
+  if (previewBtn && hasPreview) {
     previewBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -520,6 +528,12 @@ function buildCardEl(item) {
         }
       });
     }
+  } else if (previewBtn && !hasPreview) {
+    previewBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openLightbox(usedFallback ? coverFallback : hdCover, item.title, item.url);
+    });
   }
 
   // 事件绑定
@@ -591,6 +605,10 @@ function getFilteredItems(region) {
       }
     }
 
+    if (region === "cn" && appState.cnCatFilter !== "全部国产") {
+      if ((item.studio || "") !== appState.cnCatFilter) return false;
+    }
+
     if (q) {
       const hay = `${item.code || ""} ${item.title} ${(item.actors || []).join(" ")} ${item.studio || ""} ${item.source || ""}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -601,22 +619,39 @@ function getFilteredItems(region) {
 
 function renderStudioBar() {
   const bar = document.getElementById("studio-bar");
-  if (appState.region !== "west") {
-    bar.hidden = true;
+  if (appState.region === "west") {
+    bar.hidden = false;
+    bar.innerHTML = "";
+    for (const label of WEST_STUDIO_QUICK) {
+      const btn = document.createElement("button");
+      btn.className = `studio-pill${appState.studioFilter === label ? " active" : ""}`;
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        appState.studioFilter = label;
+        appState.visibleLimit = PAGE_BATCH_SIZE;
+        renderAll();
+      });
+      bar.appendChild(btn);
+    }
     return;
   }
-  bar.hidden = false;
-  bar.innerHTML = "";
-  for (const label of WEST_STUDIO_QUICK) {
-    const btn = document.createElement("button");
-    btn.className = `studio-pill${appState.studioFilter === label ? " active" : ""}`;
-    btn.textContent = label;
-    btn.addEventListener("click", () => {
-      appState.studioFilter = label;
-      renderAll();
-    });
-    bar.appendChild(btn);
+  if (appState.region === "cn") {
+    bar.hidden = false;
+    bar.innerHTML = "";
+    for (const label of CN_CAT_QUICK) {
+      const btn = document.createElement("button");
+      btn.className = `studio-pill${appState.cnCatFilter === label ? " active" : ""}`;
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        appState.cnCatFilter = label;
+        appState.visibleLimit = PAGE_BATCH_SIZE;
+        renderAll();
+      });
+      bar.appendChild(btn);
+    }
+    return;
   }
+  bar.hidden = true;
 }
 
 function renderAll() {
@@ -631,6 +666,7 @@ function renderAll() {
 
   document.getElementById("badge-jp").textContent = countUnwatched("jp");
   document.getElementById("badge-west").textContent = countUnwatched("west");
+  document.getElementById("badge-cn").textContent = countUnwatched("cn");
 
   document.querySelectorAll(".region-tab").forEach((el) => {
     el.classList.toggle("active", el.dataset.region === appState.region);
@@ -649,13 +685,18 @@ function renderAll() {
   const updatedTime = (appState.data.updated_at || "").replace("T", " ").slice(0, 16);
   document.getElementById("meta-strip").innerHTML = `
     <span>更新于 ${escapeHtml(updatedTime || "刚刚")}</span>
-    <span>当前显示 ${items.length} 部（已看 ${appState.userState.watched.length} 部）</span>
+    <span>当前共 ${items.length} 部（已看 ${appState.userState.watched.length} 部）</span>
   `;
 
-  // 1) 置顶区：我的名单近期更新（仅在“全部”模式、未搜关键字且未选特定厂牌时置顶展示）
+  // 1) 置顶区：我的名单近期更新（仅在“全部”模式、未搜关键字且未选特定厂牌/子分类时置顶展示）
   const wlSection = document.getElementById("watchlist-section");
   const wlGrid = document.getElementById("watchlist-grid");
-  const showPinned = appState.mode === "all" && !appState.search.trim() && (appState.region === "jp" || appState.studioFilter === "全部厂牌");
+  const showPinned =
+    appState.mode === "all" &&
+    !appState.search.trim() &&
+    (appState.region === "jp" ||
+      (appState.region === "west" && appState.studioFilter === "全部厂牌") ||
+      (appState.region === "cn" && appState.cnCatFilter === "全部国产"));
 
   const watchlistItems = items.filter((x) => isItemInWatchlist(x));
   if (showPinned && watchlistItems.length > 0) {
@@ -667,12 +708,23 @@ function renderAll() {
     wlSection.hidden = true;
   }
 
-  // 2) 下方主瀑布流：按当天更新往后倒序分组
+  // 2) 下方主瀑布流：按当天更新往后倒序分组（分页渲染防止海量卡片卡顿）
   const feedEl = document.getElementById("feed-section");
   feedEl.innerHTML = "";
 
   const pinnedIds = new Set(showPinned ? watchlistItems.slice(0, 16).map((x) => x.id) : []);
-  const feedItems = items.filter((x) => !pinnedIds.has(x.id));
+  const feedItemsAll = items.filter((x) => !pinnedIds.has(x.id));
+  const feedItems = feedItemsAll.slice(0, appState.visibleLimit);
+  const remaining = Math.max(0, feedItemsAll.length - feedItems.length);
+
+  const loadMoreWrap = document.getElementById("load-more-wrap");
+  const loadMoreBtn = document.getElementById("btn-load-more");
+  if (remaining > 0) {
+    loadMoreWrap.hidden = false;
+    loadMoreBtn.textContent = `加载更多（剩余 ${remaining} 部）`;
+  } else {
+    loadMoreWrap.hidden = true;
+  }
 
   const emptyEl = document.getElementById("empty-state");
   if (items.length === 0) {
@@ -788,6 +840,8 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       appState.region = btn.dataset.region;
       appState.studioFilter = "全部厂牌";
+      appState.cnCatFilter = "全部国产";
+      appState.visibleLimit = PAGE_BATCH_SIZE;
       saveLocalPrefs();
       renderAll();
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -797,8 +851,20 @@ function bindEvents() {
   document.querySelectorAll(".filter-chips .chip[data-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
       appState.mode = btn.dataset.mode;
+      appState.visibleLimit = PAGE_BATCH_SIZE;
       renderAll();
     });
+  });
+
+  document.getElementById("btn-load-more").addEventListener("click", () => {
+    appState.visibleLimit += PAGE_BATCH_SIZE;
+    renderAll();
+  });
+
+  // 大图预览弹层关闭
+  document.getElementById("lightbox-close").addEventListener("click", closeLightbox);
+  document.getElementById("lightbox").addEventListener("click", (e) => {
+    if (e.target.id === "lightbox") closeLightbox();
   });
 
   document.getElementById("btn-hide-watched").addEventListener("click", () => {
@@ -826,6 +892,8 @@ function bindEvents() {
     appState.hideWatched = false;
     appState.search = "";
     appState.studioFilter = "全部厂牌";
+    appState.cnCatFilter = "全部国产";
+    appState.visibleLimit = PAGE_BATCH_SIZE;
     searchInput.value = "";
     clearBtn.hidden = true;
     saveLocalPrefs();

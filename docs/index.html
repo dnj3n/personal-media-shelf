@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="stylesheet" href="./styles.css?v=3">
 </head>
 <body>
   <!-- 密码解锁遮罩 -->
@@ -45,6 +45,9 @@
           </button>
           <button class="region-tab" data-region="west" role="tab">
             欧美 <span id="badge-west" class="tab-badge">0</span>
+          </button>
+          <button class="region-tab" data-region="cn" role="tab">
+            国产 <span id="badge-cn" class="tab-badge">0</span>
           </button>
         </div>
         <div class="top-actions">
@@ -88,6 +91,10 @@
       <!-- 主流：按当天更新往后倒序分组 -->
       <section id="feed-section" class="feed-section"></section>
 
+      <div id="load-more-wrap" class="load-more-wrap" hidden>
+        <button id="btn-load-more" class="btn-secondary">加载更多</button>
+      </div>
+
       <div id="empty-state" class="empty-state" hidden>
         <p>当前筛选条件下没有未看影片</p>
         <button id="btn-reset-filters" class="btn-secondary">重置筛选 / 显示已看</button>
@@ -114,10 +121,11 @@
       <div class="drawer-tabs">
         <button class="drawer-tab active" data-dtab="jp">日本女优</button>
         <button class="drawer-tab" data-dtab="west">欧美名单</button>
+        <button class="drawer-tab" data-dtab="cn">国产关注</button>
       </div>
 
       <form id="add-name-form" class="add-name-form">
-        <input id="add-name-input" type="text" placeholder="输入女优或欧美博主名，如 石川澪 / Eva Elfie" required>
+        <input id="add-name-input" type="text" placeholder="输入女优、欧美或国产探花/网黄名" required>
         <button type="submit" class="btn-primary-sm">添加</button>
       </form>
 
@@ -125,8 +133,20 @@
     </div>
   </aside>
 
+  <!-- 高清大图预览弹层（适用于无视频流的国产超清封面等） -->
+  <div id="lightbox" class="lightbox" hidden>
+    <div class="lightbox-inner">
+      <button id="lightbox-close" class="lightbox-close">✕</button>
+      <img id="lightbox-img" class="lightbox-img" src="" alt="" referrerpolicy="no-referrer">
+      <div class="lightbox-caption">
+        <p id="lightbox-title" class="lightbox-title"></p>
+        <a id="lightbox-go" class="btn-primary lightbox-go" href="#" target="_blank" rel="noopener noreferrer">直达原站播放 →</a>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./app.js?v=2" type="module"></script>
+  <script src="./app.js?v=3" type="module"></script>
 </body>
 </html>

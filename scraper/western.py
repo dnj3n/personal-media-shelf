@@ -131,24 +131,27 @@ def _fetch_fapix(config: dict[str, Any], proxy: str | None) -> list[dict[str, An
         except Exception as exc:
             print(f"[Fapix] 跳过 {url}: {exc}")
 
-    # 1. Fapix 真正最新更新（前 3 页，最高排序权重）& Beautiful HD 精品区
-    grab(f"{FAPIX_BASE}/videos/latest", limit=24, rank_base=0)
-    grab(f"{FAPIX_BASE}/videos/latest?page=2", limit=24, rank_base=30)
-    grab(f"{FAPIX_BASE}/hq-porn", limit=24, rank_base=60)
+    # 1. Fapix 真正最新更新（前 5 页）& Beautiful HD 精品区（前 3 页）
+    for pno in range(1, 6):
+        u = f"{FAPIX_BASE}/videos/latest" if pno == 1 else f"{FAPIX_BASE}/videos/latest?page={pno}"
+        grab(u, limit=24, rank_base=(pno - 1) * 25)
+    for pno in range(1, 4):
+        u = f"{FAPIX_BASE}/hq-porn" if pno == 1 else f"{FAPIX_BASE}/hq-porn?page={pno}"
+        grab(u, limit=24, rank_base=140 + (pno - 1) * 25)
 
     # 2. 用户偏好的顶级厂牌（Vixen / Blacked / Deeper / Tushy / Slayed / 唯美大厂）
     for st in studios:
         slug = st.get("slug") or st["name"].lower().replace(" ", "-")
-        grab(f"{FAPIX_BASE}/studio/{quote(slug)}", studio_hint=st["name"], limit=8, rank_base=100)
+        grab(f"{FAPIX_BASE}/studio/{quote(slug)}", studio_hint=st["name"], limit=16, rank_base=240)
 
     # 3. 用户的欧美关注名单（Comatozze / Reislin / Jia Lissa / Kenzie Reeves / Little Angel 等）
     for entry in watchlist:
         name = entry["name"]
-        grab(f"{FAPIX_BASE}/model/{quote(name.lower())}", actor_hint=name, limit=6, rank_base=140)
+        grab(f"{FAPIX_BASE}/model/{quote(name.lower())}", actor_hint=name, limit=10, rank_base=300)
 
-    # 4. 精选个人高颜博主扩展池（取前 10 位高频）
-    for creator in creators[:10]:
-        grab(f"{FAPIX_BASE}/model/{quote(creator.lower())}", actor_hint=creator, limit=4, rank_base=180)
+    # 4. 精选个人高颜博主扩展池（全量 18 位）
+    for creator in creators:
+        grab(f"{FAPIX_BASE}/model/{quote(creator.lower())}", actor_hint=creator, limit=6, rank_base=360)
 
     print(f"[Fapix] 原始抓取 {len(collected)} 部")
     return collected
@@ -164,11 +167,11 @@ def _fetch_eporner_api(config: dict[str, Any], proxy: str | None) -> list[dict[s
     queries: list[tuple[str, str, str, int]] = []
     # (搜索词, studio_hint, actor_hint, per_page)
     for entry in watchlist:
-        queries.append((entry["name"], "", entry["name"], 6))
-    for st in studios[:8]:
-        queries.append((st["name"], st["name"], "", 8))
-    for cr in creators[:12]:
-        queries.append((cr, "", cr, 5))
+        queries.append((entry["name"], "", entry["name"], 10))
+    for st in studios:
+        queries.append((st["name"], st["name"], "", 12))
+    for cr in creators:
+        queries.append((cr, "", cr, 8))
 
     collected: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
